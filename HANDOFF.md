@@ -26,7 +26,11 @@
    git clone -b project-2 https://github.com/parhamKIY/Internet-engineering-project-1.git
    ```
 2. توپولوژی آماده GNS3 (`lab/IE-P2-Lab.gns3project` روی همین ریپازیتوری یا داخل فایل ZIP تحویلی) را در GNS3 از مسیر `File → Import portable project` وارد کن و دو ایمیج Docker (`monet-ie-router:1` و `monet-ie-linux:2`) را از فایل `monet-ie-p2-images.tar.gz` داخل بسته ZIP با دستور `sudo docker image load -i monet-ie-p2-images.tar.gz` روی GNS3 VM بارگذاری کن.
-3. به‌محض روشن کردن نودها، همه سرویس‌های DNS، TCP (`WebServer:9100`) و UDP (`HTTPclient:9200` و `HTTPclientB:9200`) خودکار بالا می‌آیند! (و در صورت تغییر کدها، این سه اسکریپت فایل‌ها را دوباره داخل کانتینرها می‌ریزند — در صورت تفاوت IP سرور GNS3 VM یا Project ID جدید، دو ثابت بالای فایل‌ها را به‌روز کن):
+3. **اجرای تک‌کلیکی روی ویندوز (اسکریپت‌های قابل‌حمل داخل همین پوشه):**
+   - فایل `lab-config.cmd` را باز کن و اگر IP سرور GNS3 VM تو متفاوت است فقط `GNS3_VM_IP` را تغییر بده (مسیرهای `gns3.exe`، `vmrun.exe` و فایل `.gns3` پروژه ایمپورت‌شده **خودکار** پیدا می‌شوند).
+   - با دابل‌کلیک روی `Start-Lab.cmd`، پورت 3080 پاک‌سازی می‌شود، GNS3 VM بالا می‌آید و پروژه خودکار در GNS3 باز می‌شود.
+   - با دابل‌کلیک روی `Start-Dashboard.cmd`، داشبورد `MedNet Ops` در صورت نبودن روی GNS3 VM تو **خودکار نصب می‌شود** و روی `http://127.0.0.1:38120/` باز می‌شود!
+4. به‌محض روشن کردن نودها، همه سرویس‌های DNS، TCP (`WebServer:9100`) و UDP (`HTTPclient:9200` و `HTTPclientB:9200`) خودکار بالا می‌آیند! (و در صورت تغییر کدها، این سه اسکریپت فایل‌ها را دوباره داخل کانتینرها می‌ریزند — در صورت تفاوت IP سرور GNS3 VM یا Project ID جدید، دو ثابت بالای فایل‌ها را به‌روز کن):
    ```bash
    python scripts/deploy_dns.py
    python scripts/deploy_tcp.py

@@ -1,15 +1,20 @@
 @echo off
 setlocal
-set "VMRUN=C:\software\vmware\vmrun.exe"
-set "VMX=%USERPROFILE%\Documents\Virtual Machines\GNS3 VM\GNS3 VM.vmx"
-set "GNS3_VM_IP=192.168.86.128"
+if exist "%~dp0lab-config.cmd" call "%~dp0lab-config.cmd"
+
+for /f "usebackq tokens=1,* delims==" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\find-env.ps1" -DefaultVmIp "%GNS3_VM_IP%" -DefaultVmUser "%GNS3_VM_USER%"`) do set "%%A=%%B"
+
+if "%GNS3_VM_IP%"=="" goto missing_ip
 
 echo [VM] Checking GNS3 VM at %GNS3_VM_IP%...
 curl.exe --noproxy "*" -sf --max-time 2 "http://%GNS3_VM_IP%:80/v2/version" >nul 2>&1
 if %ERRORLEVEL%==0 goto vm_ready
 
+if "%VMRUN%"=="" goto missing_vmrun
+if "%VMX%"=="" goto missing_vmx
+
 echo [VM] Preparing VMX configuration and cleaning stale locks...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\prepare-vmx.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\prepare-vmx.ps1" -VmrunPath "%VMRUN%" -VmxPath "%VMX%"
 
 echo [VM] Starting GNS3 VM in headless mode...
 "%VMRUN%" -T ws start "%VMX%" nogui
@@ -33,8 +38,23 @@ exit /b 0
 echo [VM] GNS3 VM is already running and ready at http://%GNS3_VM_IP%:80
 exit /b 0
 
+:missing_ip
+echo [VM] Could not determine GNS3 VM IP. Set GNS3_VM_IP in lab-config.cmd.
+exit /b 1
+
+:missing_vmrun
+echo [VM] GNS3 VM is not reachable at %GNS3_VM_IP% and vmrun.exe was not found.
+echo [VM] Please start GNS3 VM manually in VMware/VirtualBox and verify GNS3_VM_IP in lab-config.cmd.
+exit /b 1
+
+:missing_vmx
+echo [VM] GNS3 VM is not reachable at %GNS3_VM_IP% and GNS3 VM.vmx was not found in Documents\Virtual Machines.
+echo [VM] Please start GNS3 VM manually and verify GNS3_VM_IP in lab-config.cmd.
+exit /b 1
+
 :vm_timeout
 echo [VM] Timed out waiting for GNS3 VM API at http://%GNS3_VM_IP%:80.
+echo [VM] Verify GNS3_VM_IP in lab-config.cmd matches the IP shown on the GNS3 VM screen.
 exit /b 1
 
 :vm_fail

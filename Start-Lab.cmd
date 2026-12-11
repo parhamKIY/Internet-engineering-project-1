@@ -1,7 +1,10 @@
 @echo off
 setlocal
-set "PROJECT_FILE=%USERPROFILE%\GNS3\projects\30f952ba-b6bf-48a1-b4a3-ed3555a81f97\IE-P1-1-1-1-1-1.gns3"
-set "GNS3_VM_IP=192.168.86.128"
+if exist "%~dp0lab-config.cmd" call "%~dp0lab-config.cmd"
+
+for /f "usebackq tokens=1,* delims==" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\find-env.ps1" -DefaultVmIp "%GNS3_VM_IP%" -DefaultVmUser "%GNS3_VM_USER%"`) do set "%%A=%%B"
+
+if "%GNS3_EXE%"=="" goto missing_gns3
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\cleanup-windows.ps1"
 if not %ERRORLEVEL%==0 goto fail_pause
@@ -11,8 +14,8 @@ call "%~dp0Start-GNS3-VM.cmd"
 if not %ERRORLEVEL%==0 goto fail_pause
 
 echo [3/4] Checking GNS3 VM compute state...
-ssh -o BatchMode=yes -o ConnectTimeout=5 gns3@%GNS3_VM_IP% "/home/gns3/ie-p1-dashboard/reset-vm.sh"
-if not %ERRORLEVEL%==0 echo [3/4] Warning: SSH check skipped, continuing...
+ssh -o BatchMode=yes -o ConnectTimeout=5 %GNS3_VM_USER%@%GNS3_VM_IP% "test -x /home/gns3/ie-p1-dashboard/reset-vm.sh && /home/gns3/ie-p1-dashboard/reset-vm.sh" 2>nul
+if not %ERRORLEVEL%==0 echo [3/4] SSH reset skipped ^(key auth not configured or script not installed yet^), continuing...
 
 set /a WAIT_VM=0
 :wait_vm_clean
@@ -24,15 +27,21 @@ timeout /t 1 /nobreak >nul
 goto wait_vm_clean
 
 :launch_gui
-if exist "%PROJECT_FILE%" goto launch_with_project
+if not "%PROJECT_FILE%"=="" if exist "%PROJECT_FILE%" goto launch_with_project
 echo [4/4] Launching GNS3 GUI...
-start "" "C:\software\gns3\gns3.exe"
+start "" "%GNS3_EXE%"
 exit /b 0
 
 :launch_with_project
 echo [4/4] Launching GNS3 GUI and opening project automatically...
-start "" "C:\software\gns3\gns3.exe" "%PROJECT_FILE%"
+echo       %PROJECT_FILE%
+start "" "%GNS3_EXE%" "%PROJECT_FILE%"
 exit /b 0
+
+:missing_gns3
+echo Could not locate gns3.exe automatically. Please install GNS3 or add it to PATH.
+pause
+exit /b 1
 
 :fail_pause
 echo.
