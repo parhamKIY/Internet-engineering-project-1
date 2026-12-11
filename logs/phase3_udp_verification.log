@@ -1,0 +1,64 @@
+===================================================================
+PHASE 3 — UDP EMERGENCY INSTRUCTION SERVICE LIVE VERIFICATION
+===================================================================
+
+[SCENARIO 7] First UDP Instruction Dropped -> Sender Retries -> Receiver Executes Once
+  ALT-S7 -> status=CONFIRMED dest=hospital-a.emergency.test(10.40.0.4) attempts=2 dup=False events=['SEND_ATTEMPT_1', 'TIMEOUT_ATTEMPT_1', 'RETRY_ATTEMPT_2', 'ACK_CONFIRMED']
+
+[SCENARIO 8] First UDP ACK Dropped -> Sender Retries -> Receiver Deduplicates & Resends ACK
+  ALT-S8 -> status=CONFIRMED attempts=2 receiver_dedup=True events=['SEND_ATTEMPT_1', 'TIMEOUT_ATTEMPT_1', 'RETRY_ATTEMPT_2', 'ACK_CONFIRMED_DUP']
+  Verified Hospital A DB for ALT-S8: execution_count=1, duplicate_hits=1 (executed ONCE only!)
+  Section 9.4 Conflict (same alert_id ALT-S8, different content) -> INSTRUCTION_ERROR (ALERT_ID_CONFLICT)
+  Saved capture -> C:\university\term7\internet engineering\projects\second-project\captures\scenario7_8_udp_retry_dedup.pcap (2588 bytes)
+    09:56:58.174180 IP 10.40.0.58.35760 > 10.40.0.4.9200: UDP, length 256
+    09:56:59.676597 IP 10.40.0.58.35760 > 10.40.0.4.9200: UDP, length 256
+    09:56:59.694281 IP 10.40.0.4.9200 > 10.40.0.58.35760: UDP, length 273
+    09:57:05.296689 IP 10.40.0.58.33693 > 10.40.0.4.9200: UDP, length 253
+    09:57:06.799639 IP 10.40.0.58.33693 > 10.40.0.4.9200: UDP, length 253
+    09:57:06.817477 IP 10.40.0.4.9200 > 10.40.0.58.33693: UDP, length 299
+    09:57:12.317509 IP 10.40.0.58.46526 > 10.40.0.4.9200: UDP, length 239
+    09:57:12.333851 IP 10.40.0.4.9200 > 10.40.0.58.46526: UDP, length 271
+
+[SCENARIO 9] Concurrent Alerts + Delayed ACK + Wrong-ID ACK + Wrong-Endpoint Spoof + Duplicate ACK + Late ACK
+  Injected bad ACK 1: SPOOF_ACK_SENT from=HTTPclient to=center.emergency.test(10.40.0.58):9205 alert_id=ALT-BOGUS-999 claimed_receiver=hospital-a.emergency.test
+  Injected bad ACK 2: SPOOF_ACK_SENT from=HTTPclientB to=center.emergency.test(10.40.0.58):9205 alert_id=ALT-S9-A claimed_receiver=hospital-a.emergency.test
+  Injected bad ACK 3: SPOOF_ACK_SENT from=HTTPclientB to=center.emergency.test(10.40.0.58):9205 alert_id=ALT-S9-B claimed_receiver=node.hospital-b.emergency.test
+  Part A ALT-S9-A: status=CONFIRMED wrong_endpoint_rejected=1 events=['SEND_ATTEMPT_1', 'REJECTED_WRONG_ENDPOINT(10.40.0.36/hospital-a.emergency.test)', 'ACK_CONFIRMED']
+  Part A ALT-S9-B: status=CONFIRMED dup_acks_ignored=1 events=['SEND_ATTEMPT_1', 'ACK_CONFIRMED', 'DUPLICATE_ACK_IGNORED']
+  Part A Unknown-ID ACKs rejected: [{'peer': '10.40.0.4:51420', 'reason': 'UNKNOWN_ALERT_ID', 'alert_id': 'ALT-BOGUS-999'}]
+  Part B ALT-S9-LATE (retries=1, timeout=1.1s, ACK delayed 2.0s): status=UNCONFIRMED late_ack_received=True events=['SEND_ATTEMPT_1', 'TIMEOUT_ATTEMPT_1', 'EXHAUSTED_UNCONFIRMED', 'LATE_ACK_AFTER_EXHAUSTION']
+
+[SCENARIO 10] Hospital A UDP Down While Hospital B Succeeds Concurrently
+  ALT-S10-B (Hospital B UP)  : status=CONFIRMED attempts=1
+  ALT-S10-A (Hospital A DOWN): status=UNCONFIRMED attempts=3
+  Saved capture -> C:\university\term7\internet engineering\projects\second-project\captures\scenario9_10_udp_concurrent_faults.pcap (4728 bytes)
+    09:57:29.780109 IP 10.40.0.58.9205 > 10.40.0.4.9200: UDP, length 258
+    09:57:29.993295 IP 10.40.0.58.9205 > 10.40.0.36.9200: UDP, length 276
+    09:57:30.018732 IP 10.40.0.36.9200 > 10.40.0.58.9205: UDP, length 283
+    09:57:32.317752 IP 10.40.0.4.51420 > 10.40.0.58.9205: UDP, length 289
+    09:57:33.096738 IP 10.40.0.36.36574 > 10.40.0.58.9205: UDP, length 280
+    09:57:33.900140 IP 10.40.0.36.53765 > 10.40.0.58.9205: UDP, length 285
+    09:57:35.807858 IP 10.40.0.4.9200 > 10.40.0.58.9205: UDP, length 277
+    09:57:41.794315 IP 10.40.0.58.48312 > 10.40.0.4.9200: UDP, length 263
+    09:57:43.820489 IP 10.40.0.4.9200 > 10.40.0.58.48312: UDP, length 283
+    09:57:50.662652 IP 10.40.0.58.60563 > 10.40.0.4.9200: UDP, length 277
+
+[SCENARIO 17 CROSS-CHECK] Independent UDP Works While TCP Server Is Stopped
+  Stopped TCP server on WebServer -> UDP alert ALT-S17-INDEP still CONFIRMED! Restarted TCP server.
+
+=== Final UDP Receiver State (Hospital A & Hospital B) ===
+=== received_alerts (hospital-a.emergency.test) ===
+alert_id       incident_id  priority  execs  dups  first_seen_at           
+-------------  -----------  --------  -----  ----  ------------------------
+ALT-S7         INC-101      CRITICAL  1      0     2026-12-11T09:56:59.685Z
+ALT-S8         INC-102      HIGH      1      1     2026-12-11T09:57:05.303Z
+ALT-S9-A       INC-101      CRITICAL  1      0     2026-12-11T09:57:29.787Z
+ALT-S9-LATE    INC-101      MEDIUM    1      0     2026-12-11T09:57:41.800Z
+ALT-S17-INDEP  INC-101      HIGH      1      0     2026-12-11T09:58:11.930Z
+=== received_alerts (node.hospital-b.emergency.test) ===
+alert_id   incident_id  priority  execs  dups  first_seen_at           
+---------  -----------  --------  -----  ----  ------------------------
+ALT-S9-B   INC-201      HIGH      1      0     2026-12-11T09:57:30.000Z
+ALT-S10-B  INC-201      CRITICAL  1      0     2026-12-11T09:57:50.672Z
+
+ALL PHASE 3 UDP SCENARIOS (7, 8, 9, 10 + 9.4/9.5 + S17 INDEPENDENCE) PASSED!
