@@ -1,0 +1,149 @@
+  [Resolver] emergency.test SOA                 => emergency.test.		90	IN	SOA	ns1.emergency.test. admin.emergency.test. 2026121101 300 60 1200 30
+  [Resolver] emergency.test NS                  => emergency.test.		90	IN	NS	ns1.emergency.test.
+  [Resolver] ns1.emergency.test A               => ns1.emergency.test.	90	IN	A	10.40.0.58
+  [Resolver] center.emergency.test A            => center.emergency.test.	90	IN	A	10.40.0.58
+  [Resolver] hospital-a.emergency.test A        => hospital-a.emergency.test. 90	IN	A	10.40.0.4
+  [Resolver] dispatch.emergency.test A          => dispatch.emergency.test. 30	IN	CNAME	center.emergency.test. | center.emergency.test.	85	IN	A	10.40.0.58
+  [Resolver] reports.emergency.test A           => reports.emergency.test.	30	IN	CNAME	dispatch.emergency.test. | dispatch.emergency.test. 27	IN	CNAME	center.emergency.test. | center.emergency.test.	82	IN	A	10.40.0.58
+  [Resolver] hospital-b.emergency.test SOA      => hospital-b.emergency.test. 90	IN	SOA	ns1.hospital-b.emergency.test. admin.hospital-b.emergency.test. 2026121101 300 60 1200 30
+  [Resolver] hospital-b.emergency.test NS       => hospital-b.emergency.test. 90	IN	NS	ns1.hospital-b.emergency.test.
+  [Resolver] ns1.hospital-b.emergency.test A    => ns1.hospital-b.emergency.test. 90 IN	A	10.40.0.36
+  [Resolver] node.hospital-b.emergency.test A   => node.hospital-b.emergency.test.	90 IN	A	10.40.0.36
+  [Resolver] backup.hospital-b.emergency.test A => backup.hospital-b.emergency.test. 90 IN	A	10.40.0.36
+
+-- Comparing flags: Direct Authoritative (@10.40.0.58) vs Caching Resolver (@10.40.0.4) --
+  Direct Auth:
+center.emergency.test.	90	IN	A	10.40.0.58
+  Resolver (t=0):
+center.emergency.test.	63	IN	A	10.40.0.58
+  Resolver (t+2s cached TTL decrement):
+center.emergency.test.	59	IN	A	10.40.0.58
+
+-- Python socket.gethostbyname() via /etc/resolv.conf (no /etc/hosts) --
+  [WebServer  ] {'dispatch.emergency.test': '10.40.0.58', 'reports.emergency.test': '10.40.0.58', 'hospital-a.emergency.test': '10.40.0.4', 'node.hospital-b.emergency.test': '10.40.0.36'}
+  [HTTPclient ] {'dispatch.emergency.test': '10.40.0.58', 'reports.emergency.test': '10.40.0.58', 'hospital-a.emergency.test': '10.40.0.4', 'node.hospital-b.emergency.test': '10.40.0.36'}
+  [HTTPclientB] {'dispatch.emergency.test': '10.40.0.58', 'reports.emergency.test': '10.40.0.58', 'hospital-a.emergency.test': '10.40.0.4', 'node.hospital-b.emergency.test': '10.40.0.36'}
+-- Direct Parent Referral (no recursion, ANSWER=0, AUTHORITY=NS, ADDITIONAL=Glue) --
+  ; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=2 +tries=2 @10.40.0.58 node.hospital-b.emergency.test A +norecurse
+  ;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 42336
+  ;; flags: qr; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 2
+  ; EDNS: version: 0, flags:; udp: 1232
+  ;node.hospital-b.emergency.test.	IN	A
+  ;; AUTHORITY SECTION:
+  hospital-b.emergency.test. 90	IN	NS	ns1.hospital-b.emergency.test.
+  ;; ADDITIONAL SECTION:
+  ns1.hospital-b.emergency.test. 90 IN	A	10.40.0.36
+
+-- Capturing DNS traffic on HTTPclient (Resolver) during cold delegation + cached hit --
+  Cold answer : node.hospital-b.emergency.test.	90 IN	A	10.40.0.36
+  Warm answer : node.hospital-b.emergency.test.	86 IN	A	10.40.0.36
+  Packet trace (Client 10.40.0.58 -> Resolver 10.40.0.4 -> Parent 10.40.0.58 [Referral] -> Child 10.40.0.36 -> Cache):
+08:54:49.731050 IP 10.40.0.58.47385 > 10.40.0.4.53: 8229+ [1au] A? node.hospital-b.emergency.test. (71)
+08:54:49.733403 IP 10.40.0.4.60692 > 10.40.0.58.53: 2848% [1au] A? node.hospital-b.emergency.test. (59)
+08:54:49.741442 IP 10.40.0.58.53 > 10.40.0.4.60692: 2848- 0/1/2 (93)
+08:54:49.742905 IP 10.40.0.4.27315 > 10.40.0.36.53: 29117% [1au] A? node.hospital-b.emergency.test. (59)
+08:54:49.769837 IP 10.40.0.36.53 > 10.40.0.4.27315: 29117*- 1/1/2 A 10.40.0.36 (109)
+08:54:49.770184 IP 10.40.0.4.53 > 10.40.0.58.47385: 8229 1/0/1 A 10.40.0.36 (75)
+08:54:53.489356 IP 10.40.0.58.50792 > 10.40.0.4.53: 14691+ [1au] A? node.hospital-b.emergency.test. (71)
+08:54:53.491188 IP 10.40.0.4.53 > 10.40.0.58.50792: 14691 1/0/1 A 10.40.0.36 (75)
+reading from file /tmp/s11_delegation.pcap, link-type EN10MB (Ethernet), snapshot length 262144
+  Saved capture -> C:\university\term7\internet engineering\projects\second-project\captures\scenario11_dns_delegation.pcap (1100 bytes)
+-- Experiment 1: Change CNAME (TTL=30s) while cached --
+  Initial Resolver : ttl-alias.emergency.test. 30	IN	CNAME	ttl-target.emergency.test. | ttl-target.emergency.test. 90	IN	A	10.40.0.58
+  Immediately after CNAME change:
+    Authoritative  : ttl-alias.emergency.test. 30	IN	CNAME	ttl-alt.emergency.test. | ttl-alt.emergency.test.	90	IN	A	10.40.0.4
+    Resolver (old) : ttl-alias.emergency.test. 22	IN	CNAME	ttl-target.emergency.test. | ttl-target.emergency.test. 82	IN	A	10.40.0.58
+  Waiting 32s for 30s CNAME TTL to expire...
+  After 30s TTL expiry:
+    Resolver (new) : ttl-alias.emergency.test. 29	IN	CNAME	ttl-alt.emergency.test. | ttl-alt.emergency.test.	90	IN	A	10.40.0.4
+
+-- Experiment 2: Change ONLY A record (TTL=90s) while CNAME TTL=30s --
+  Initial Resolver (CNAME=30s, A=90s): ttl-alias.emergency.test. 30	IN	CNAME	ttl-target.emergency.test. | ttl-target.emergency.test. 90	IN	A	10.40.0.58
+  Immediately after A change (10.40.0.58 -> 10.40.0.62):
+    Authoritative  : ttl-alias.emergency.test. 30	IN	CNAME	ttl-target.emergency.test. | ttl-target.emergency.test. 90	IN	A	10.40.0.62
+    Resolver (t=0) : ttl-alias.emergency.test. 22	IN	CNAME	ttl-target.emergency.test. | ttl-target.emergency.test. 82	IN	A	10.40.0.58
+  Waiting 33s (CNAME expires at 30s, A still cached until 90s)...
+  At t=33s (CNAME refreshed to ~30s, A STILL cached 10.40.0.58 with ~57s left!):
+    Resolver (t=33): ttl-alias.emergency.test. 30	IN	CNAME	ttl-target.emergency.test. | ttl-target.emergency.test. 47	IN	A	10.40.0.58
+  Waiting remaining 60s for 90s A TTL to expire...
+  At t=93s (A expired -> Resolver now returns new IP 10.40.0.62!):
+    Resolver (t=93): ttl-alias.emergency.test. 30	IN	CNAME	ttl-target.emergency.test. | ttl-target.emergency.test. 90	IN	A	10.40.0.62
+  1) Query nonexistent record via Resolver:
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 31674
+;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; AUTHORITY SECTION:
+emergency.test.		30	IN	SOA	ns1.emergency.test. admin.emergency.test. 2026121107 300 60 1200 30
+  2) Immediately after adding record on Parent:
+    Authoritative (exists!)      :
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 13863
+;; flags: qr aa; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 2
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+; COOKIE: a09c8156429462d8010000006b1bbb0c0c02703ee506d0ae (good)
+;; ANSWER SECTION:
+negtest.emergency.test.	90	IN	A	10.40.0.60
+    Resolver (STILL NXDOMAIN!)   :
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 36969
+;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; AUTHORITY SECTION:
+emergency.test.		27	IN	SOA	ns1.emergency.test. admin.emergency.test. 2026121107 300 60 1200 30
+  Waiting 32s for 30s Negative Cache TTL to expire...
+  3) After Negative Cache expiry:
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 30924
+;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; ANSWER SECTION:
+negtest.emergency.test.	90	IN	A	10.40.0.60
+  Warming cache for node.hospital-b.emergency.test: node.hospital-b.emergency.test.	90 IN	A	10.40.0.36
+  Child BIND9 stopped on HTTPclientB (10.40.0.36). Testing 3 queries:
+  (a) Parent domain record (center.emergency.test):
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 3110
+;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; ANSWER SECTION:
+center.emergency.test.	90	IN	A	10.40.0.58
+  (b) Cached child record (node.hospital-b.emergency.test):
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 56078
+;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; ANSWER SECTION:
+node.hospital-b.emergency.test.	87 IN	A	10.40.0.36
+  (c) Uncached child record (backup.hospital-b.emergency.test -> SERVFAIL):
+;; communications error to 10.40.0.4#53: timed out
+;; communications error to 10.40.0.4#53: timed out
+;; no servers could be reached
+  (d) After Child BIND9 restarted -> backup.hospital-b.emergency.test: 
+
+=== SCENARIO 14 RE-TEST (WITH infra-host-ttl: 5) ===
+ok removed 0 rrsets, 0 messages and 0 key entries
+ok
+Flushed emergency.test and infra cache from Unbound.
+Warm node.hospital-b: node.hospital-b.emergency.test.	90 IN	A	10.40.0.36
+Child BIND9 (named) stopped.
+(a) Parent center.emergency.test -> ;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 61598
+center.emergency.test.	90	IN	A	10.40.0.58
+(b) Cached node.hospital-b       -> ;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 43445
+node.hospital-b.emergency.test.	87 IN	A	10.40.0.36
+(c) Uncached backup.hospital-b   -> ;; communications error to 10.40.0.4#53: timed out
+Child BIND9 (named) started on 10.40.0.36:53.
+(d) After Child restart (auto-recovery, no flush!) -> ;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 62684
+backup.hospital-b.emergency.test. 90 IN	A	10.40.0.36
