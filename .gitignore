@@ -20,9 +20,10 @@ Thumbs.db
 *.sqlite-wal
 *.sqlite-shm
 
-# Large VM/Docker archives & disk images (keep repo lightweight)
+# Large VM/Docker archives, handoff ZIPs & disk images (keep repo lightweight)
 *.tar
 *.tar.gz
+*.zip
 *.qcow2
 *.vmdk
 *.ova

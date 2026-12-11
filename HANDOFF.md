@@ -25,8 +25,8 @@
    ```bash
    git clone -b project-2 https://github.com/parhamKIY/Internet-engineering-project-1.git
    ```
-2. توپولوژی GNS3 (`IE-P1-1-1-1-1.gns3project`) را در GNS3 وارد کن و ایمیج `monet-ie-linux:2` را روی GNS3 VM با `docker/Dockerfile.linux` بساز (یا فایل ایمیج آماده‌اش را از هم‌گروهی بگیر و با `docker load` بارگذاری کن).
-3. پس از روشن کردن نودها، این سه اسکریپت با یک دستور همه کانفیگ‌ها و کدها را داخل `/lab/dns/` و `/lab/app/` کانتینرها مستقر می‌کنند (در صورت تفاوت IP یا Project ID، فقط دو ثابت بالای فایل‌ها را به‌روز کن):
+2. توپولوژی آماده GNS3 (`lab/IE-P2-Lab.gns3project` روی همین ریپازیتوری یا داخل فایل ZIP تحویلی) را در GNS3 از مسیر `File → Import portable project` وارد کن و دو ایمیج Docker (`monet-ie-router:1` و `monet-ie-linux:2`) را از فایل `monet-ie-p2-images.tar.gz` داخل بسته ZIP با دستور `sudo docker image load -i monet-ie-p2-images.tar.gz` روی GNS3 VM بارگذاری کن.
+3. به‌محض روشن کردن نودها، همه سرویس‌های DNS، TCP (`WebServer:9100`) و UDP (`HTTPclient:9200` و `HTTPclientB:9200`) خودکار بالا می‌آیند! (و در صورت تغییر کدها، این سه اسکریپت فایل‌ها را دوباره داخل کانتینرها می‌ریزند — در صورت تفاوت IP سرور GNS3 VM یا Project ID جدید، دو ثابت بالای فایل‌ها را به‌روز کن):
    ```bash
    python scripts/deploy_dns.py
    python scripts/deploy_tcp.py
