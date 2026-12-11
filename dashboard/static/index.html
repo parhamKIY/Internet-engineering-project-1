@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>MedNet Ops · Emergency Network Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/vendor/xterm/css/xterm.css">
+  <script src="/assets/app.js"></script>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script defer src="/assets/vendor/xterm/lib/xterm.js"></script>
+  <script defer src="/assets/vendor/addon-fit/lib/addon-fit.js"></script>
+  <script defer src="/assets/guide.js"></script>
+  <script defer src="/assets/panels.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l8 15H4L12 3z"/>
+            <path d="M9.5 13h1.6l1.1-2.4 1.3 4.1 1-1.7h1.5"/>
+          </svg>
+        </span>
+        <div class="brand-copy">
+          <strong>MedNet Ops</strong>
+          <small id="project">IE Lab</small>
+        </div>
+      </div>
+
+      <nav class="primary-nav" aria-label="Primary views">
+        <button class="nav active" type="button" data-screen="overview" aria-current="page">
+          <span class="nav-glyph" aria-hidden="true">◉</span>
+          <span>Live Map</span>
+        </button>
+        <button class="nav" type="button" data-screen="packets">
+          <span class="nav-glyph" aria-hidden="true">⇵</span>
+          <span>Packet Flow</span>
+        </button>
+        <button class="nav" type="button" data-screen="terminal">
+          <span class="nav-glyph" aria-hidden="true">&gt;_</span>
+          <span>Node Shell</span>
+        </button>
+      </nav>
+
+      <div class="topbar-meta">
+        <div class="conn-pill" title="GNS3 controller status">
+          <span class="dot" id="side-dot"></span>
+          <strong id="connection">Connecting</strong>
+        </div>
+        <span class="timestamp" id="sample-time">—</span>
+        <button class="button icon-btn" id="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle color theme">Theme</button>
+        <button class="button icon-btn" id="refresh" type="button" title="Refresh now">↻</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div id="notice" class="notice" role="status" hidden></div>
+
+    <section id="overview">
+      <div class="status-strip">
+        <article class="stat stat-teal">
+          <span class="stat-label">Routers</span>
+          <div class="stat-val">
+            <strong id="routers">—</strong>
+            <small id="router-note">Waiting…</small>
+          </div>
+        </article>
+        <article class="stat stat-emerald">
+          <span class="stat-label">Services</span>
+          <div class="stat-val">
+            <strong id="services-ok">—</strong>
+            <small id="services-note">HTTP probes</small>
+          </div>
+        </article>
+        <article class="stat stat-coral">
+          <span class="stat-label">Reachability Loss</span>
+          <div class="stat-val">
+            <strong id="loss">—</strong>
+            <small id="loss-note">ICMP sample</small>
+          </div>
+        </article>
+      </div>
+
+      <div class="ops-grid">
+        <section class="card graph-card">
+          <div class="card-head">
+            <h2>Topology Map</h2>
+            <span class="chip" id="graph-count">—</span>
+          </div>
+          <div class="graph" id="topology" aria-label="Interactive network topology"></div>
+          <div class="legend">
+            <span><i class="dot green"></i>Started</span>
+            <span><i class="dot"></i>Stopped</span>
+            <span><i class="dash"></i>Link down</span>
+          </div>
+        </section>
+
+        <div class="ops-rail">
+          <section class="card detail-card">
+            <div class="card-head">
+              <h2>Selected Node</h2>
+              <span class="muted small-hint">Click any node</span>
+            </div>
+            <div id="node-detail" class="node-detail"></div>
+          </section>
+
+          <section class="card services-card">
+            <div class="card-head">
+              <h2>Service Checks</h2>
+              <span class="muted small-hint">Live probes</span>
+            </div>
+            <div id="service-list" class="service-list"></div>
+          </section>
+        </div>
+      </div>
+
+      <section class="card inventory-card">
+        <div class="card-head">
+          <h2 id="inventory-heading">Nodes &amp; Addresses</h2>
+          <label class="search">
+            <span aria-hidden="true">⌕</span>
+            <input id="node-search" type="search" aria-label="Filter devices" placeholder="Search name or IP…">
+          </label>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="inventory-heading">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Node</th>
+                <th scope="col">Status</th>
+                <th scope="col">IPv4 Address</th>
+                <th scope="col">Loss</th>
+                <th scope="col"></th>
+              </tr>
+            </thead>
+            <tbody id="node-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <section id="packets" hidden>
+      <div class="card trace-bar">
+        <div class="capture-toolbar">
+          <div class="capture-copy">
+            <h2>Packet Capture</h2>
+            <p id="capture-state" role="status">Record traffic across active links and inspect hops.</p>
+          </div>
+          <div class="actions">
+            <button id="capture-start" class="button primary" type="button">● Record</button>
+            <button id="capture-stop" class="button" type="button" disabled>■ Stop</button>
+          </div>
+        </div>
+        <form class="probe-toolbar" id="probe-form">
+          <label>From<select id="probe-source"></select></label>
+          <label>To<select id="probe-target"></select></label>
+          <button id="probe-run" class="button" type="submit">Ping</button>
+          <span id="probe-result" role="status" class="muted"></span>
+        </form>
+      </div>
+
+      <div class="trace-workspace">
+        <div class="trace-primary">
+          <section class="card graph-card">
+            <div class="card-head">
+              <div>
+                <h2>Traced Path</h2>
+                <p id="path-summary">Select a frame below to highlight its path.</p>
+              </div>
+              <span class="chip" id="path-count">0 links</span>
+            </div>
+            <div class="graph packet-graph" id="packet-topology" aria-label="Observed packet path map"></div>
+            <div class="legend">
+              <span><i class="dot coral"></i>Matched hop</span>
+              <span>↗ Direction via MAC</span>
+            </div>
+          </section>
+
+          <section class="card packet-list">
+            <div class="card-head table-tools">
+              <div>
+                <h2 id="packets-heading">Frames</h2>
+                <p id="packet-count">0 observations</p>
+              </div>
+              <div class="actions">
+                <select id="protocol" aria-label="Filter by protocol">
+                  <option value="all">All protocols</option>
+                  <option>DNS</option>
+                  <option value="ICMP">ICMP / Ping</option>
+                  <option>HTTP</option>
+                  <option>TCP</option>
+                  <option>UDP</option>
+                  <option>ARP</option>
+                  <option>RIP</option>
+                  <option>IPv4</option>
+                </select>
+                <input id="packet-search" type="search" aria-label="Filter captured frames" placeholder="IP, port or flag…">
+              </div>
+            </div>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="packets-heading">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Time</th>
+                    <th scope="col">Proto</th>
+                    <th scope="col">Flow</th>
+                    <th scope="col">Details</th>
+                  </tr>
+                </thead>
+                <tbody id="packet-rows"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <aside class="card packet-inspector" aria-label="Frame inspector">
+          <div class="card-head">
+            <h2>Inspector</h2>
+            <span id="frame-badge" class="chip" hidden></span>
+          </div>
+          <div id="packet-hops" class="hops"></div>
+          <div id="packet-fields"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="terminal" hidden>
+      <div class="card console-toolbar">
+        <div class="console-picker">
+          <label for="console-node">Node</label>
+          <select id="console-node"></select>
+          <span id="terminal-status" role="status" class="chip">Idle</span>
+        </div>
+        <div class="actions">
+          <button id="console-connect" class="button primary" type="button">Connect</button>
+          <button id="console-close" class="button" type="button" disabled>Disconnect</button>
+        </div>
+      </div>
+
+      <div class="console-grid">
+        <section class="card console-panel">
+          <div class="terminal-head">
+            <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span id="terminal-label">MedNet / Console</span>
+          </div>
+          <div id="console-screen"></div>
+          <div class="terminal-hint" id="terminal-hint" role="status">Choose a node and click Connect.</div>
+        </section>
+
+        <section class="card guide-panel">
+          <div class="card-head">
+            <div>
+              <h2>Quick Commands</h2>
+              <p id="guide-note">Click to paste into console</p>
+            </div>
+          </div>
+          <div id="guide-list" class="guide-list"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
