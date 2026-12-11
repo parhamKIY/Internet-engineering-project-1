@@ -1,1 +1,15 @@
-/lab/proj-1.gns3 text eol=lf filter=gns3-portable
+# Preserve Linux LF line endings for container scripts and DNS configs
+*.sh text eol=lf
+*.conf text eol=lf
+dns/** text eol=lf
+docker/** text eol=lf
+
+# Preserve Windows CRLF line endings for batch & PowerShell launchers
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Treat binaries cleanly
+*.pcap binary
+*.pcapng binary
+*.pdf binary
+*.docx binary
