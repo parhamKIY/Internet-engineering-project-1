@@ -30,7 +30,7 @@
    - فایل `lab-config.cmd` را باز کن و اگر IP سرور GNS3 VM تو متفاوت است فقط `GNS3_VM_IP` را تغییر بده (مسیرهای `gns3.exe`، `vmrun.exe` و فایل `.gns3` پروژه ایمپورت‌شده **خودکار** پیدا می‌شوند).
    - با دابل‌کلیک روی `Start-Lab.cmd`، پورت 3080 پاک‌سازی می‌شود، GNS3 VM بالا می‌آید و پروژه خودکار در GNS3 باز می‌شود.
    - با دابل‌کلیک روی `Start-Dashboard.cmd`، داشبورد `MedNet Ops` در صورت نبودن روی GNS3 VM تو **خودکار نصب می‌شود** و روی `http://127.0.0.1:38120/` باز می‌شود!
-4. به‌محض روشن کردن نودها، همه سرویس‌های DNS، TCP (`WebServer:9100`) و UDP (`HTTPclient:9200` و `HTTPclientB:9200`) خودکار بالا می‌آیند! (و در صورت تغییر کدها، این سه اسکریپت فایل‌ها را دوباره داخل کانتینرها می‌ریزند — در صورت تفاوت IP سرور GNS3 VM یا Project ID جدید، دو ثابت بالای فایل‌ها را به‌روز کن):
+4. به‌محض روشن کردن نودها، همه سرویس‌های DNS، TCP (`WebServer:9100`) و UDP (`HTTPclient:9200` و `HTTPclientB:9200`) خودکار بالا می‌آیند! (و تمام اسکریپت‌های `scripts/deploy_*.py` و `scripts/verify_*.py` از طریق `scripts/lab_env.py` هم IP سرور VM را از `lab-config.cmd` می‌خوانند و هم `Project ID` جدید را **خودکار از Docker کانتینرها** پیدا می‌کنند — نیازی به ویرایش هیچ فایل پایتونی نیست):
    ```bash
    python scripts/deploy_dns.py
    python scripts/deploy_tcp.py

@@ -6,6 +6,12 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
     sleep 0.2
 done
 
+if [ -f "$HOME/.config/ie-p1-dashboard.env" ]; then
+    set -a
+    . "$HOME/.config/ie-p1-dashboard.env"
+    set +a
+fi
+
 PY=""
 for cand in \
     /home/gns3/.venv/gns3server-venv/bin/python3 \

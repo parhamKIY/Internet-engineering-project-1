@@ -13,14 +13,17 @@ if not %ERRORLEVEL%==0 goto no_gns3
 echo Checking MedNet Ops dashboard on %GNS3_VM_USER%@%GNS3_VM_IP%...
 ssh -o ConnectTimeout=5 %GNS3_VM_USER%@%GNS3_VM_IP% "test -x /home/gns3/ie-p1-dashboard/run.sh" >nul 2>&1
 if not %ERRORLEVEL%==0 goto install_dashboard
-goto run_dashboard
+goto sync_env
 
 :install_dashboard
 echo MedNet Ops dashboard not installed on this GNS3 VM yet. Installing automatically...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install-dashboard-vm.ps1" -VmIp "%GNS3_VM_IP%" -VmUser "%GNS3_VM_USER%"
 if not %ERRORLEVEL%==0 goto fail_pause
 
-:run_dashboard
+:sync_env
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\sync-dashboard-env.ps1" -VmIp "%GNS3_VM_IP%" -VmUser "%GNS3_VM_USER%" -ProjectFile "%PROJECT_FILE%"
+if not %ERRORLEVEL%==0 echo Warning: env sync failed, continuing with existing VM config...
+
 echo Releasing any previous dashboard tunnel on port 38120...
 powershell -NoProfile -Command "$ErrorActionPreference='SilentlyContinue'; $pids = Get-NetTCPConnection -LocalPort 38120 -State Listen | Select-Object -ExpandProperty OwningProcess -Unique; foreach ($procId in $pids) { if ($procId -gt 4) { Stop-Process -Id $procId -Force } }"
 

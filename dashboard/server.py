@@ -13,9 +13,9 @@ from pathlib import Path
 from aiohttp import BasicAuth, ClientSession, ClientTimeout, WSMsgType, web
 from packets import PcapReader
 
-PROJECT = os.environ.get("GNS3_PROJECT", "30f952ba-b6bf-48a1-b4a3-ed3555a81f97")
-ROOT = Path(os.environ.get("GNS3_ROOT", f"/opt/gns3/projects/{PROJECT}"))
-API = os.environ.get("GNS3_API", f"http://127.0.0.1:38100/v2/projects/{PROJECT}")
+API_BASE = os.environ.get("GNS3_API_BASE", "http://127.0.0.1:38100/v2").rstrip("/")
+PROJECTS_ROOT = Path(os.environ.get("GNS3_PROJECTS_ROOT", "/opt/gns3/projects"))
+PREFERRED_PROJECT = os.environ.get("GNS3_PROJECT", "").strip()
 STATIC = Path(__file__).resolve().parent / "static"
 PORT = int(os.environ.get("DASHBOARD_PORT", "38120"))
 SERVICES = {"WebServer": 80, "EXTpc": 8080}
@@ -49,10 +49,6 @@ async def command(*args, timeout=5):
         await process.wait()
         raise
     return process.returncode, output.decode(errors="replace")
-
-
-def container(node):
-    return f"GNS3.{node['name']}.{PROJECT}"
 
 
 def primary(node):
@@ -96,6 +92,9 @@ def telnet_strip(buffer):
 
 class Dashboard:
     def __init__(self):
+        self.project_id = PREFERRED_PROJECT
+        self.root = PROJECTS_ROOT / self.project_id if self.project_id else PROJECTS_ROOT
+        self.api = f"{API_BASE}/projects/{self.project_id}" if self.project_id else ""
         self.data = {"status": "connecting", "nodes": [], "links": [], "probes": [], "services": []}
         self.counters = {}
         self.vpcs = {}
@@ -107,8 +106,40 @@ class Dashboard:
         self.capture_stop = asyncio.Event()
         self.capture_summary = {"running": False, "links": 0, "errors": []}
 
+    def container(self, node):
+        return f"GNS3.{node['name']}.{self.project_id}"
+
+    async def resolve_project(self):
+        async with self.http.get(f"{API_BASE}/projects") as response:
+            response.raise_for_status()
+            projects = await response.json()
+        chosen = None
+        if PREFERRED_PROJECT:
+            exact = next((p for p in projects if p.get("project_id") == PREFERRED_PROJECT), None)
+            if exact and exact.get("status") == "opened":
+                chosen = exact
+        if chosen is None:
+            opened = [p for p in projects if p.get("status") == "opened"]
+            chosen = next((p for p in opened if re.match(r"IE-P[12]", p.get("name", ""), re.I)), None)
+            if chosen is None and opened:
+                chosen = opened[0]
+        if chosen is None and PREFERRED_PROJECT:
+            chosen = next((p for p in projects if p.get("project_id") == PREFERRED_PROJECT), None)
+        if chosen is None:
+            return None
+        pid = chosen["project_id"]
+        if pid != self.project_id:
+            self.project_id = pid
+            self.root = PROJECTS_ROOT / pid
+            self.api = f"{API_BASE}/projects/{pid}"
+            self.vpcs.clear()
+            self.counters.clear()
+        return chosen
+
     async def gns(self, path="", method="GET", body=None):
-        async with self.http.request(method, API + path, json=body) as response:
+        if not self.api:
+            await self.resolve_project()
+        async with self.http.request(method, self.api + path, json=body) as response:
             response.raise_for_status()
             return await response.json()
 
@@ -119,7 +150,7 @@ class Dashboard:
                              "addresses": [], "rx": None, "tx": None} for p in node["ports"]}
         source = "topology"
         if node["node_type"] == "docker" and running:
-            code, output = await command("docker", "exec", container(node), "ip", "-j", "-s", "addr")
+            code, output = await command("docker", "exec", self.container(node), "ip", "-j", "-s", "addr")
             if code == 0:
                 source = "live"
                 now = time.monotonic()
@@ -145,7 +176,7 @@ class Dashboard:
                     self.counters[marker] = (now, rx, tx)
         elif node["node_type"] == "vpcs" and ports:
             # Saved VPCS addressing is read without injecting keystrokes into a shared console.
-            path = ROOT / "project-files" / "vpcs" / identity / "startup.vpc"
+            path = self.root / "project-files" / "vpcs" / identity / "startup.vpc"
             content = path.read_text(errors="replace") if path.is_file() else ""
             match = re.search(r"(?m)^ip[ \t]+(\S+)[ \t]+\S+[ \t]+(\d+)", content)
             if match and match[1] != "0.0.0.0":
@@ -159,7 +190,7 @@ class Dashboard:
             for port in ports.values():
                 port["state"] = "off"
             if node["node_type"] == "docker":
-                path = ROOT / "project-files" / "docker" / identity / "etc/network/interfaces"
+                path = self.root / "project-files" / "docker" / identity / "etc/network/interfaces"
                 if path.is_file():
                     for match in re.finditer(r"(?m)^iface (\S+) inet static\s*\n\s*address (\S+)\s*\n\s*netmask (\S+)", path.read_text()):
                         if match[1] in ports:
@@ -170,8 +201,8 @@ class Dashboard:
                 "router": "router" in node.get("properties", {}).get("image", "")}
 
     async def sample(self):
-        project = await self.gns()
-        if project["status"] != "opened":
+        project = await self.resolve_project()
+        if not project or project.get("status") != "opened":
             self.data = {"status": "closed", "nodes": [], "links": [], "probes": [], "services": []}
             self.vpcs.clear()
             self.counters.clear()
@@ -191,7 +222,7 @@ class Dashboard:
         return next((n for n in self.data["nodes"] if n["node_id"] == identity), None)
 
     async def ping(self, node, address):
-        _, output = await command("docker", "exec", "-e", "LC_ALL=C", container(node),
+        _, output = await command("docker", "exec", "-e", "LC_ALL=C", self.container(node),
                                   "ping", "-n", "-c", "3", "-i", "0.3", "-W", "1", address, timeout=6)
         loss = re.search(r"([\d.]+)% packet loss", output)
         rtt = re.search(r"=\s*[\d.]+/([\d.]+)/", output)
@@ -213,7 +244,7 @@ class Dashboard:
 
         async def service(server, client):
             address, port = primary(server), SERVICES[server["name"]]
-            code, raw = await command("docker", "exec", container(client), "curl", "-sS", "--max-time", "3",
+            code, raw = await command("docker", "exec", self.container(client), "curl", "-sS", "--max-time", "3",
                                       "-o", "/dev/null", "-w", "%{http_code} %{time_total}", f"http://{address}:{port}/")
             parts = raw.split()
             return {"name": server["name"], "address": address, "port": port, "source": client["name"],
@@ -267,8 +298,8 @@ class Dashboard:
                     value = await self.gns(f"/links/{identity}/start_capture", "POST",
                                            {"capture_file_name": f"dashboard-{int(time.time())}-{identity[:8]}.pcap"})
                     self.owned[identity] = value["capture_file_name"]
-                    path = (ROOT / "project-files" / "captures" / value["capture_file_name"]).resolve()
-                    if not path.is_relative_to(ROOT.resolve()):
+                    path = (self.root / "project-files" / "captures" / value["capture_file_name"]).resolve()
+                    if not path.is_relative_to(self.root.resolve()):
                         raise ValueError("Capture path is outside the project")
                     readers[identity] = PcapReader(path)
                 except Exception as error:

@@ -3,8 +3,9 @@
 import pathlib
 import subprocess
 
-GNS3_VM = "gns3@192.168.86.128"
-PROJECT_ID = "30f952ba-b6bf-48a1-b4a3-ed3555a81f97"
+from lab_env import resolve_lab_env
+
+GNS3_VM, PROJECT_ID = resolve_lab_env()
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DNS_DIR = ROOT / "dns"
 
