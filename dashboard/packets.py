@@ -116,6 +116,43 @@ def decode_incident_tcp(payload):
     }
 
 
+def decode_alert_udp(payload):
+    """Decode JSON UDP Emergency Instruction / ACK / Error datagrams (port 9200)."""
+    if not payload or payload[:1] != b"{":
+        return None
+    try:
+        obj = json.loads(payload.decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    mtype = obj.get("type")
+    if mtype not in ("INSTRUCTION", "INSTRUCTION_ACK", "INSTRUCTION_ERROR"):
+        return None
+    aid = obj.get("alert_id") or "?"
+    if mtype == "INSTRUCTION":
+        att = obj.get("attempt", 1)
+        dest = obj.get("destination", "")
+        detail = f"INSTRUCTION {aid} (try #{att}) → {dest}"
+    elif mtype == "INSTRUCTION_ACK":
+        dup = " [DUP]" if obj.get("duplicate") else ""
+        rec = obj.get("receiver", "")
+        detail = f"ALERT ACK{dup} {aid} ({rec})"
+    else:
+        detail = f"ALERT ERROR {obj.get('error_code', '')} {aid}"
+    return detail, {
+        "type": mtype,
+        "alert_id": aid,
+        "incident_id": obj.get("incident_id"),
+        "destination": obj.get("destination"),
+        "receiver": obj.get("receiver"),
+        "attempt": obj.get("attempt"),
+        "duplicate": obj.get("duplicate"),
+        "error_code": obj.get("error_code"),
+        "message": obj.get("message") or obj.get("instruction"),
+    }
+
+
 def http_line(payload):
     line = payload[:512].split(b"\r\n", 1)[0]
     if match := HTTP_REQUEST.fullmatch(line):
@@ -207,6 +244,9 @@ def decode(frame):
             elif 53 in (sport, dport) and (dns_info := decode_dns(payload)):
                 proto = "DNS"
                 detail, application = dns_info
+            elif ({sport, dport} & {9200, 9205} or payload[:1] == b"{") and (alert_info := decode_alert_udp(payload)):
+                proto = "ALERT"
+                detail, application = alert_info
     digest = hashlib.blake2s(payload[:96], digest_size=8).hexdigest()
     return {**msg, "protocol": proto, "src": src, "dst": dst, "ttl": ip[8], "detail": detail,
             "ipv4": {"id": identifier, "header_bytes": header, "packet_bytes": total, "protocol": ip[9],

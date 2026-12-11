@@ -12,6 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT_DOCX = ROOT / "IE_P2_Walkthrough_FA.docx"
 DNS_LOG = ROOT / "logs" / "phase1_dns_verification.log"
 TCP_LOG = ROOT / "logs" / "phase2_tcp_verification.log"
+UDP_LOG = ROOT / "logs" / "phase3_udp_verification.log"
 
 FONT_FA = "Vazirmatn"
 FONT_CODE = "Consolas"
@@ -290,8 +291,8 @@ def build_doc():
             ["مرحله ۰", "آماده‌سازی محیط GNS3، ایمیج لینوکس v2، اسکریپت‌های اجرا و داشبورد", "انجام و تست شد", "monet-ie-linux:2 + Start-Lab.cmd + داشبورد MedNet Ops"],
             ["مرحله ۱", "زیرساخت سلسله‌مراتبی DNS (بخش ۵ و سناریوهای ۱۱ تا ۱۴)", "انجام و تست شد", "BIND9 Parent/Child + Unbound Resolver + PCAP Delegation"],
             ["مرحله ۲", "پروتکل و سرویس TCP مدیریت رخدادها + Framing + Idempotency + SQLite", "انجام و تست شد", "سوکت خالص TCP:9100 + SQLite WAL + تست ۸ سناریو + ۲ PCAP"],
-            ["مرحله ۳", "سامانه ارسال و دریافت دستورالعمل اضطراری روی UDP", "در نوبت بعدی", "فرستنده/گیرنده UDP با ACK، Timeout، Retry و Dedup"],
-            ["مرحله ۴", "انتقال کنترل‌شده سرویس، سناریوهای ترکیبی، مستند پروتکل و کنترل پنل ارائه", "در نوبت بعدی", "انتقال به Hospital B + سناریوهای ۱۳.۱ تا ۱۳.۳ + مستند بخش ۱۸"],
+            ["مرحله ۳", "سامانه مستقل ارسال و دریافت دستورالعمل اضطراری روی UDP (بخش ۹)", "انجام و تست شد", "UDP:9200 هم‌زمان + Dedup + ACK نامعتبر/تأخیردار + ۲ PCAP"],
+            ["مرحله ۴", "انتقال کنترل‌شده سرویس، سناریوهای ترکیبی قطع لینک، مستند پروتکل و تحویل", "تحویل به هم‌گروهی", "بخش ۱۲، ۱۳، ۱۶، ۱۴، ۱۸ و ۲۰ (شرح دقیق در HANDOFF.md)"],
         ],
         col_widths_cm=[2.0, 6.2, 2.8, 6.2],
     )
@@ -767,10 +768,180 @@ python3 /lab/app/tcp_fault_tester.py concurrent-dup --op UPDATE --incident-id IN
         kind="qa",
     )
 
-    # Placeholder note for upcoming phases
-    add_h1(doc, "مراحل بعدی (در ادامه کار به همین فایل اضافه می‌شوند)")
-    add_bullet(doc, "مرحله ۳ — سامانه UDP دستورالعمل‌های اضطراری: ", "طراحی فرستنده هم‌زمان و گیرنده با ACK، Timeout، Retry محدود، تشخیص تکراری و مدیریت ACKهای نامعتبر/تأخیردار (سناریوهای ۷ تا ۱۰).")
-    add_bullet(doc, "مرحله ۴ — انتقال سرویس، سناریوهای ترکیبی و داشبورد ارائه: ", "انتقال کنترل‌شده به بیمارستان B (بخش ۱۲)، ۳ سناریوی ترکیبی با قطع لینک RIPv2 (بخش ۱۳)، مستند پروتکل (بخش ۱۸)، بخش‌های امتیازی و نهایی‌سازی داشبورد.")
+    # =========================================================================
+    # PHASE 3: UDP EMERGENCY INSTRUCTION SERVICE
+    # =========================================================================
+    add_h1(doc, "مرحله ۳ — طراحی و پیاده‌سازی سامانه مستقل UDP دستورالعمل‌های اضطراری (بخش ۹)")
+    add_body(
+        doc,
+        "در کنار سرویس TCP، یک سامانه کاملاً مستقل روی سوکت خالص UDP (پورت 9200) ساختیم که توقف سرویس TCP هیچ اثری روی آن ندارد (تست استقلال سناریو ۱۷). "
+        "مرکز فرماندهی (WebServer — و بعداً محل جایگزین روی HTTPclientB) نقش فرستنده هم‌زمان دستورالعمل‌ها را دارد و هر دو بیمارستان (hospital-a.emergency.test و node.hospital-b.emergency.test) گیرنده‌های دائمی UDP هستند که بدون هیچ IP ثابت فقط از طریق DNS شناسایی می‌شوند.",
+    )
+
+    add_h2(doc, "۳.۱ فایل‌های سامانه UDP و محل استقرار")
+    add_table(
+        doc,
+        ["فایل در پروژه (app/ ← /lab/app/)", "نقش و مسئولیت فنی"],
+        [
+            ["app/udp_protocol.py", "ساختار دیتاگرم‌های JSON برای INSTRUCTION، INSTRUCTION_ACK و INSTRUCTION_ERROR + اعتبارسنجی ۶ فیلد اجباری بخش ۹.۱ و هش SHA-256 برای تشخیص تعارض alert_id."],
+            ["app/udp_receiver.py", "گیرنده دائمی بیمارستان روی UDP:9200 با جدول SQLite برای تشخیص تکراری (execution_count=1 و بازارسال ACK بدون اجرای دوباره)، رد تعارض ALERT_ID_CONFLICT و ۳ قلاب تزریق خطای کنترل‌شده."],
+            ["app/udp_sender.py", "فرستنده هم‌زمان مبتنی بر یک سوکت SOCK_DGRAM و حلقه رویداد select() با Timeout و Retry محدود مستقل برای هر دستورالعمل، بررسی دقیق IP مبدأ و نام receiver در ACK، و مدیریت ACKهای نامعتبر/تکراری/دیرهنگام."],
+            ["app/udp_fault_tester.py", "ابزار مستقل ارسال ACK جعلی/نامعتبر (شناسه اشتباه یا از بیمارستان اشتباه برای سناریو ۹) و تست تعارض محتوا روی alert_id تکراری."],
+            ["app/udp-ctl.sh", "اسکریپت کنترل تک‌دستوری روی کانتینر (start / stop / status / dump-db / reset-db / arm-drop-first-instruction / arm-drop-first-ack / arm-delay-ack)."],
+            ["scripts/deploy_udp.py و verify_udp.py", "استقرار و اتواستارت روی HTTPclient و HTTPclientB + اجرای خودکار سناریوهای ۷ تا ۱۰، بخش ۹.۴/۹.۵ و استقلال سناریو ۱۷ با ۲ فایل PCAP."],
+        ],
+        col_widths_cm=[5.8, 11.4],
+        ltr_cols={0},
+    )
+
+    add_h2(doc, "۳.۲ ساختار دیتاگرم‌های UDP (پورت 9200)")
+    add_code_block(
+        doc,
+        "قالب دیتاگرم‌های JSON (ارسال مستقیم در یک Datagram بدون لایه TCP):",
+        """INSTRUCTION       : {"type":"INSTRUCTION","alert_id":"ALT-S7","incident_id":"INC-101","destination":"hospital-a.emergency.test","priority":"CRITICAL","instruction":"...","sender_host":"WebServer","attempt":1,"timestamp":"..."}
+INSTRUCTION_ACK   : {"type":"INSTRUCTION_ACK","alert_id":"ALT-S7","incident_id":"INC-101","receiver":"hospital-a.emergency.test","receiver_host":"HTTPclient","status":"ACCEPTED","duplicate":false,"message":"...","timestamp":"..."}
+INSTRUCTION_ERROR : {"type":"INSTRUCTION_ERROR","alert_id":"ALT-S8","receiver":"hospital-a.emergency.test","error_code":"ALERT_ID_CONFLICT","message":"...","timestamp":"..."}""",
+    )
+
+    add_callout(
+        doc,
+        "چرا دقیقاً این طراحی مهندسی را برای UDP انتخاب کردیم؟",
+        [
+            (
+                "حلقه رویداد select() روی یک سوکت UDP مشترک برای چند دستورالعمل هم‌زمان",
+                "همه دستورالعمل‌های هم‌زمان از یک سوکت ارسال می‌شوند و هرکدام تایمر، شمارنده تلاش (attempt) و وضعیت مستقل خود را دارند. به همین دلیل اگر بیمارستان A خاموش باشد (سناریو ۱۰) یا ACKش تأخیر داشته باشد (سناریو ۹)، ACK بیمارستان B بلافاصله تحویل و تأیید می‌شود بدون اینکه معطل بیمارستان A بماند.",
+            ),
+            (
+                "اعتبارسنجی دوگانه ACK (تطبیق هم‌زمان alert_id + IP مبدأ + نام receiver)",
+                "در UDP هر میزبانی می‌تواند یک بسته جعلی به پورت فرستنده بفرستد. فرستنده ما فقط زمانی ACK را می‌پذیرد که هم alert_id در لیست منتظران باشد، هم IP فرستنده بسته دقیقاً برابر IP Resolveشده مقصد باشد و هم فیلد receiver با نام بیمارستان هدف یکی باشد — بنابراین ACK جعلی از HTTPclientB به اسم hospital-a فوری رد می‌شود.",
+            ),
+            (
+                "تفکیک دقیق «حذف دستورالعمل اول» (سناریو ۷) از «حذف ACK اول» (سناریو ۸)",
+                "در سناریو ۷ گیرنده اولین دستورالعمل را اصلاً پردازش نمی‌کند، پس در تلاش دوم فرستنده، گیرنده آن را برای اولین‌بار اجرا می‌کند (duplicate=false). اما در سناریو ۸ گیرنده بار اول دستورالعمل را کامل اجرا کرده (execs=1) ولی اولین ACK را نمی‌فرستد؛ در تلاش دوم گیرنده تکراری بودن را تشخیص می‌دهد، عملیات را دوباره اجرا نمی‌کند (execs همچنان 1 می‌ماند!) و ACK را با duplicate=true بازارسال می‌کند.",
+            ),
+            (
+                "رفتار شفاف در برابر ACK دیرهنگام پس از پایان تلاش‌ها (بخش ۹.۵)",
+                "پس از پایان تعداد تلاش‌های مجاز، وضعیت دستورالعمل «تأییدنشده (UNCONFIRMED)» اعلام می‌شود (نه «عدم دریافت قطعی»، چون ممکن است گیرنده پردازش کرده و فقط ACK دیر رسیده باشد). اگر بعد از پایان بازه Retry یک ACK معتبر با تأخیر برسد، در پنجره post-linger با رویداد LATE_ACK_AFTER_EXHAUSTION ثبت و شفاف‌سازی می‌شود بدون اینکه ارسال مجدد یا اختلالی در سایر دستورالعمل‌ها ایجاد کند.",
+            ),
+        ],
+        kind="why",
+    )
+
+    add_h2(doc, "۳.۳ دستورات آماده ارائه برای سامانه UDP")
+    add_code_block(
+        doc,
+        "دستورات کلیدی تست و ارائه UDP (در Quick Commands داشبورد MedNet Ops هم قرار گرفته‌اند):",
+        """# روی WebServer (فرستنده دستورالعمل‌ها):
+python3 /lab/app/udp_sender.py send --dest hospital-a.emergency.test --alert-id ALT-DEMO-1 \\
+    --incident-id INC-DEMO-1 --priority CRITICAL --instruction "Prepare Trauma Bay 1"
+python3 /lab/app/udp_sender.py batch --alerts-json '[{"alert_id":"ALT-B1","incident_id":"INC-DEMO-1","destination":"hospital-a.emergency.test","priority":"CRITICAL","instruction":"Alert A"},{"alert_id":"ALT-B2","incident_id":"INC-DEMO-1","destination":"node.hospital-b.emergency.test","priority":"HIGH","instruction":"Alert B"}]'
+/lab/app/udp-ctl.sh sender-logs 20
+
+# روی HTTPclient یا HTTPclientB (گیرنده بیمارستان و تزریق خطا):
+/lab/app/udp-ctl.sh status && /lab/app/udp-ctl.sh dump-db
+/lab/app/udp-ctl.sh arm-drop-first-instruction   # سناریو ۷
+/lab/app/udp-ctl.sh arm-drop-first-ack           # سناریو ۸
+/lab/app/udp-ctl.sh arm-delay-ack 2.5            # سناریو ۹
+/lab/app/udp-ctl.sh stop | start                 # سناریو ۱۰""",
+    )
+
+    add_h2(doc, "۳.۴ خلاصه نتایج تست‌های واقعی انجام‌شده (سناریوهای ۷ تا ۱۰ و استقلال از TCP)")
+    add_body(
+        doc,
+        "اسکریپت scripts/verify_udp.py تمام سناریوهای UDP را به‌صورت زنده اجرا کرد و خروجی کامل در logs/phase3_udp_verification.log و دو فایل ضبط بسته در captures/scenario7_8_udp_retry_dedup.pcap و captures/scenario9_10_udp_concurrent_faults.pcap ذخیره شده‌اند:",
+    )
+
+    add_table(
+        doc,
+        ["سناریو", "آزمایش اجراشده", "نتیجه واقعی مشاهده‌شده و شاهد"],
+        [
+            [
+                "سناریو ۷\nحذف دستورالعمل اول",
+                "مسلح کردن arm-drop-first-instruction روی Hospital A و ارسال ALT-S7 با timeout=1.5s و retries=3",
+                "تلاش ۱ نادیده گرفته شد → Timeout → تلاش ۲ موفق (CONFIRMED، attempts=2، duplicate=false) و execs=1 در دیتابیس گیرنده. ضبط در scenario7_8_udp_retry_dedup.pcap.",
+            ],
+            [
+                "سناریو ۸\nحذف اولین ACK + تعارض",
+                "مسلح کردن arm-drop-first-ack روی Hospital A، ارسال ALT-S8 و سپس ارسال دستورالعمل متعارض با همان ALT-S8",
+                "بار اول اجرا شد (execs=1) ولی ACK نفرستاد → Timeout → تلاش ۲ با receiver_dedup=true و execs=1 و dups=1 تأیید شد! دستورالعمل متعارض با ALERT_ID_CONFLICT رد شد.",
+            ],
+            [
+                "سناریو ۹\nهم‌زمانی + ACK خراب/تأخیردار",
+                "ارسال هم‌زمان ALT-S9-A (با تأخیر ACK ۶ ثانیه) و ALT-S9-B + تزریق ACK با شناسه جعلی، ACK جعلی از IP اشتباه (Hospital B) و ACK تکراری + تست ACK دیرهنگام پس از پایان Retry",
+                "ALT-S9-B فوری تأیید شد؛ هر ۳ ACK جعلی/اشتباه/تکراری دقیق رد و لاگ شدند و ALT-S9-A فقط با ACK واقعی خودش تأیید شد. در بخش B، ACK پس از انقضای Retry با LATE_ACK_AFTER_EXHAUSTION ثبت شد.",
+            ],
+            [
+                "سناریو ۱۰\nقطع یک بیمارستان",
+                "توقف سرویس UDP روی Hospital A در حالی که Hospital B فعال است و ارسال هم‌زمان به هر دو",
+                "دستورالعمل Hospital B فوری روی تلاش ۱ CONFIRMED شد بدون معطلی؛ دستورالعمل Hospital A پس از ۳ تلاش به وضعیت UNCONFIRMED رفت. ضبط در scenario9_10_udp_concurrent_faults.pcap.",
+            ],
+            [
+                "استقلال از TCP\n(تکمیل سناریو ۱۷)",
+                "توقف کامل سرویس TCP روی WebServer و ارسال دستورالعمل UDP از WebServer به Hospital A",
+                "با وجود خاموش بودن سرویس TCP، ارسال و دریافت دستورالعمل UDP (ALT-S17-INDEP) بدون هیچ مشکلی CONFIRMED شد.",
+            ],
+        ],
+        col_widths_cm=[2.6, 5.8, 8.8],
+    )
+
+    if UDP_LOG.is_file():
+        ulog = UDP_LOG.read_text(encoding="utf-8", errors="replace")
+        uhl = []
+        for ln in ulog.splitlines():
+            s = ln.strip()
+            if any(
+                s.startswith(p)
+                for p in (
+                    "[SCENARIO",
+                    "ALT-S7",
+                    "ALT-S8",
+                    "Verified Hospital A",
+                    "Section 9.4",
+                    "Part A",
+                    "Part B",
+                    "ALT-S10",
+                    "Stopped TCP server",
+                    "Saved capture",
+                    "ALL PHASE 3",
+                )
+            ):
+                uhl.append(s)
+        usnippet = "\n".join(uhl[:32])
+    else:
+        usnippet = "(در انتظار تکمیل اجرای verify_udp.py)"
+
+    add_code_block(doc, "گزیده خروجی واقعی ثبت‌شده در logs/phase3_udp_verification.log:", usnippet)
+
+    add_callout(
+        doc,
+        "اگر TA در جلسه ارائه درباره UDP پرسید چه بگوییم؟ (تقلب مفهومی سریع)",
+        [
+            (
+                "فرق واقعی نادیده گرفتن دستورالعمل در برنامه (سناریو ۷) با Packet Loss واقعی شبکه چیست؟ (بخش ۱۰.۳)",
+                "در Packet Loss واقعی شبکه (مثلاً روی لینک خراب روتر)، بسته اصلاً به کارت شبکه مقصد نمی‌رسد و در Wireshark سمت گیرنده دیده نمی‌شود؛ اما در شبیه‌سازی کنترل‌شده سطح برنامه، دیتاگرم UDP به گیرنده می‌رسد (در Wireshark دیده می‌شود) ولی برنامه عمداً آن را پیش از پردازش Drop می‌کند تا رفتار Timeout و Retransmission فرستنده به شکل تکرارپذیر آزمایش شود.",
+            ),
+            (
+                "چرا اعلام UNCONFIRMED در سناریو ۱۰ یا Timeout به معنی «نرسیدن قطعی» نیست؟ (بخش ۹.۳)",
+                "چون در UDP فرستنده نمی‌تواند تشخیص دهد آیا خود INSTRUCTION در مسیر گم شده، گیرنده خاموش بوده، یا دستورالعمل واقعاً پردازش شده و فقط INSTRUCTION_ACK در راه برگشت گم یا تأخیر داشته (مثل سناریو ۸ و تست ACK دیرهنگام بخش ۹.۵). پس تنها تعبیر مهندسی درست «تأییدنشده (UNCONFIRMED)» است.",
+            ),
+            (
+                "چطور جلوی این را گرفتید که ACK جعلی یا ACK یک دستورالعمل قبلی باعث تأیید اشتباه دستورالعمل جدید نشود؟ (بخش ۹.۵)",
+                "فرستنده یک دیکشنری وضعیت به تفکیک alert_id دارد و هنگام دریافت هر دیتاگرم سه شرط را با هم چک می‌کند: (۱) وجود alert_id در جدول، (۲) برابری IP مبدأ بسته با IP Resolveشده بیمارستان هدف، و (۳) برابری فیلد receiver با نام دامنه مقصد. اگر alert قبلاً CONFIRMED شده باشد فقط DUPLICATE_ACK_IGNORED لاگ می‌شود و هیچ اثری روی alertهای منتظر دیگر ندارد.",
+            ),
+        ],
+        kind="qa",
+    )
+
+    # Remaining phase for teammate handoff
+    add_h1(doc, "مرحله ۴ — کارهای باقی‌مانده برای تکمیل پروژه (تحویل به هم‌گروهی)")
+    add_body(
+        doc,
+        "تا پایان مرحله ۳، تمام زیرساخت شبکه و هر سه سامانه اصلی (DNS سلسله‌مراتبی، TCP مدیریت رخدادها و UDP دستورالعمل‌های اضطراری — ۱۷ معیار از ۲۱ معیار ارزیابی) کامل پیاده‌سازی، تست و روی شاخه project-2 در گیت‌هاب ثبت شده‌اند. "
+        "بخش‌های باقی‌مانده که در فایل HANDOFF.md با جزئیات کامل برای هم‌گروهی توضیح داده شده‌اند عبارت‌اند از:",
+    )
+    add_bullet(doc, "۱. انتقال کنترل‌شده سرویس به بیمارستان B (بخش ۱۲ — معیارهای ۲۰ و ۲۱): ", "توقف سرور TCP روی WebServer، کپی فایل incidents.db به HTTPclientB، روشن کردن سرور جایگزین روی HTTPclientB:9100، اجرای /lab/dns/dns-ctl.sh switch-to-backup، تست قبل/بعد از انقضای TTL ۳۰ ثانیه‌ای، مشاهده گزارش‌های قبلی، ثبت/تغییر وضعیت جدید، تکرار request_id قبلی و ارسال دستورالعمل UDP از HTTPclientB.")
+    add_bullet(doc, "۲. سه سناریوی ترکیبی و قطع مسیر RIPv2 (بخش ۱۳ و سناریو ۱۶ — معیار ۱۹): ", "تست قطع لینک مستقیم R1–R3 هنگام عملیات TCP/UDP (بخش ۱۳.۱)، ترکیب قطع لینک + قطع DNS زیردامنه (بخش ۱۳.۲)، و ترکیب انتقال سرویس + قطع لینک + بازیابی (بخش ۱۳.۳) با کمک دکمه‌های Failover/Recovery روترها در داشبورد.")
+    add_bullet(doc, "۳. تحلیل نهایی Wireshark، مستند کوتاه پروتکل و تحویل نهایی (بخش‌های ۱۴، ۱۸ و ۲۰): ", "تکمیل اسکرین‌شات‌های Wireshark از PCAPهای موجود و جدید، نوشتن مستند ۱–۲ صفحه‌ای پروتکل (بخش ۱۸)، ضبط ویدیوی نهایی و در صورت تمایل انجام بخش‌های امتیازی ۱۷.")
 
     doc.save(OUT_DOCX)
     print(f"Generated Persian walkthrough Word doc -> {OUT_DOCX} ({OUT_DOCX.stat().st_size} bytes)")
