@@ -3,6 +3,7 @@
 *.conf text eol=lf
 dns/** text eol=lf
 docker/** text eol=lf
+app/** text eol=lf
 
 # Preserve Windows CRLF line endings for batch & PowerShell launchers
 *.cmd text eol=crlf
