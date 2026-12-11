@@ -11,6 +11,7 @@ from docx.shared import Cm, Pt, RGBColor
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT_DOCX = ROOT / "IE_P2_Walkthrough_FA.docx"
 DNS_LOG = ROOT / "logs" / "phase1_dns_verification.log"
+TCP_LOG = ROOT / "logs" / "phase2_tcp_verification.log"
 
 FONT_FA = "Vazirmatn"
 FONT_CODE = "Consolas"
@@ -288,9 +289,9 @@ def build_doc():
         [
             ["مرحله ۰", "آماده‌سازی محیط GNS3، ایمیج لینوکس v2، اسکریپت‌های اجرا و داشبورد", "انجام و تست شد", "monet-ie-linux:2 + Start-Lab.cmd + داشبورد MedNet Ops"],
             ["مرحله ۱", "زیرساخت سلسله‌مراتبی DNS (بخش ۵ و سناریوهای ۱۱ تا ۱۴)", "انجام و تست شد", "BIND9 Parent/Child + Unbound Resolver + PCAP Delegation"],
-            ["مرحله ۲", "پروتکل و سرویس TCP مدیریت رخدادها + Framing + Idempotency + SQLite", "در نوبت بعدی", "سرور/کلاینت سوکت خالص TCP + ذخیره پایدار"],
+            ["مرحله ۲", "پروتکل و سرویس TCP مدیریت رخدادها + Framing + Idempotency + SQLite", "انجام و تست شد", "سوکت خالص TCP:9100 + SQLite WAL + تست ۸ سناریو + ۲ PCAP"],
             ["مرحله ۳", "سامانه ارسال و دریافت دستورالعمل اضطراری روی UDP", "در نوبت بعدی", "فرستنده/گیرنده UDP با ACK، Timeout، Retry و Dedup"],
-            ["مرحله ۴", "تزریق خطا، انتقال کنترل‌شده سرویس، سناریوهای ترکیبی و کنترل پنل ارائه", "در نوبت بعدی", "پوشش کامل ۲۱ سناریو + مستند پروتکل بخش ۱۸ + داشبورد P2"],
+            ["مرحله ۴", "انتقال کنترل‌شده سرویس، سناریوهای ترکیبی، مستند پروتکل و کنترل پنل ارائه", "در نوبت بعدی", "انتقال به Hospital B + سناریوهای ۱۳.۱ تا ۱۳.۳ + مستند بخش ۱۸"],
         ],
         col_widths_cm=[2.0, 6.2, 2.8, 6.2],
     )
@@ -559,11 +560,217 @@ def build_doc():
         kind="qa",
     )
 
+    # =========================================================================
+    # PHASE 2: TCP INCIDENT MANAGEMENT SYSTEM
+    # =========================================================================
+    add_h1(doc, "مرحله ۲ — طراحی و پیاده‌سازی سامانه TCP مدیریت رخدادها (بخش‌های ۶، ۷، ۸)")
+    add_body(
+        doc,
+        "در این مرحله کل سامانه ثبت، پیگیری و تغییر وضعیت رخدادهای اضطراری را با سوکت خالص پایتون (socket.SOCK_STREAM روی پورت 9100، بدون هیچ فریم‌ورک وب یا REST) پیاده‌سازی کردیم. "
+        "تمام کلاینت‌ها و ابزار مدیریتی فقط از نام DNS (به‌طور پیش‌فرض dispatch.emergency.test یا reports.emergency.test) استفاده می‌کنند و در هر اتصال جدید، نام را مجدداً از Resolver (10.40.0.4) می‌پرسند تا بعداً در سناریو ۱۵ و انتقال سرویس (بخش ۱۲) بدون تغییر کد عمل کنند.",
+    )
+
+    add_h2(doc, "۲.۱ فایل‌های پیاده‌سازی‌شده و محل استقرار")
+    add_table(
+        doc,
+        ["فایل در پوشه پروژه (app/ ← /lab/app/)", "نقش و مسئولیت فنی"],
+        [
+            ["app/protocol.py", "تعریف فریم ۴بایتی طول (Length-Prefixed UTF-8 JSON)، سقف اندازه 1 MiB، کلاس FrameBuffer مجزا برای هر اتصال، اعتبارسنجی دقیق پیام‌ها و تولید هش SHA-256 برای تشخیص تعارض request_id."],
+            ["app/storage.py", "ذخیره‌سازی پایدار SQLite در حالت WAL و synchronous=FULL با دو جدول incidents و processed_requests که هر SUBMIT و UPDATE را در یک تراکنش اتمیک BEGIN IMMEDIATE ثبت می‌کند."],
+            ["app/tcp_server.py", "سرور چندکلاینتی TCP (یک Thread مستقل + بافر مجزا به ازای هر کلاینت)، لاگ ساختاریافته JSONL، خاموش شدن تمیز و تزریق خطای کنترل‌شده drop-before-ack / delay-ack."],
+            ["app/tcp_client.py", "کلاینت بیمارستان‌ها (submit / status / list / hold-session) با Resolve مجدد DNS در هر اتصال، تفکیک CONFIRMED / DEFINITE_ERROR / UNCERTAIN و تلاش مجدد محدود با حفظ request_id."],
+            ["app/tcp_admin.py", "ابزار مدیریتی مرکز فرماندهی (update / status / list) برای اعمال تغییر وضعیت روی ترتیب مجاز RECEIVED → IN_PROGRESS → RESOLVED."],
+            ["app/tcp_fault_tester.py", "برنامه مستقل تولید خطا و سناریوهای آزمایشی (partial-hold، incomplete-eof، coalesced، oversize-frame، concurrent-dup، invalid-suite)."],
+            ["app/tcp-ctl.sh", "اسکریپت کنترل تک‌دستوری روی کانتینر (start / stop / kill-hard / arm-drop-before-ack / dump-db / reset-db / logs)."],
+            ["scripts/deploy_tcp.py و verify_tcp.py", "استقرار خودکار روی WebServer، HTTPclient و HTTPclientB + اجرای خودکار ۸ سناریو (۱ تا ۶، ۱۵ و ۱۷) و ذخیره لاگ و ۲ فایل PCAP."],
+        ],
+        col_widths_cm=[5.8, 11.4],
+        ltr_cols={0},
+    )
+    add_body(
+        doc,
+        "فایل‌های /lab/app/ روی هر سه میزبان مستقر شده‌اند؛ اما فقط در WebServer (مرکز فرماندهی) داخل /lab/start-services.sh فعال شده تا با بوت شدن کانتینر خودکار روی پورت 9100 بالا بیاید. "
+        "نسخه موجود روی HTTPclientB عمداً خاموش نگه داشته شده تا در مرحله انتقال کنترل‌شده سرویس (بخش ۱۲) بعد از انتقال دیتابیس فعال شود و هم‌زمان دو سرور روی داده مشترک ننویسند.",
+    )
+
+    add_h2(doc, "۲.۲ ساختار فریم و عملیات پروتکل (TCP پورت 9100)")
+    add_code_block(
+        doc,
+        "قالب فریم روی سیم (Wire Framing) و نمونه پیام‌های درخواست / پاسخ:",
+        """Wire Frame:  [ 4-byte unsigned big-endian length N (1 <= N <= 1,048,576) ] + [ N bytes UTF-8 JSON ]
+
+Request : {"type":"SUBMIT","request_id":"req-s1-101","payload":{"incident_id":"INC-101","origin":"hospital-a","category":"CARDIAC","priority":"CRITICAL","description":"..."}}
+ACK     : {"type":"ACK","request_id":"req-s1-101","operation":"SUBMIT","duplicate":false,"message":"...","data":{"incident":{...}},"server_host":"WebServer","timestamp":"..."}
+ERROR   : {"type":"ERROR","request_id":"req-s1-bad","error_code":"INVALID_TRANSITION","message":"...","server_host":"WebServer","timestamp":"..."}
+
+Allowed State Machine (strict):  RECEIVED  -->  IN_PROGRESS  -->  RESOLVED""",
+    )
+
+    add_callout(
+        doc,
+        "چرا دقیقاً این طراحی مهندسی را برای TCP انتخاب کردیم؟",
+        [
+            (
+                "فریم‌بندی Length-Prefixed ۴بایتی به‌جای جداکننده خط جدید (\\n)",
+                "چون TCP یک جریان بایت است نه پیام‌محور، با هدر ۴بایتی طول می‌توانیم هم متن‌های چندخطی/فارسی داخل description را بی‌دردسر منتقل کنیم، هم پیام‌های تکه‌تکه‌شده (Fragmented)، چسبیده‌به‌هم (Coalesced) و نیمه‌کاره را با دقت بایت‌به‌بایت جدا کنیم و اگر هدر طول از 1 MiB بیشتر یا صفر بود، قبل از مصرف حافظه، همان اتصال را کنترل‌شده ببندیم.",
+            ),
+            (
+                "یک Thread و یک FrameBuffer کاملاً مستقل برای هر اتصال",
+                "اگر بیمارستان A نصف یک پیام را بفرستد و اتصال را باز نگه دارد، فقط بافر اختصاصی همان Thread منتظر ادامه می‌ماند و هیچ تداخلی با بایت‌های دریافتی بیمارستان B یا پاسخ‌دهی به آن پیش نمی‌آید (سناریو ۲).",
+            ),
+            (
+                "تفکیک سه‌گانه نتیجه در کلاینت (CONFIRMED / DEFINITE_ERROR / UNCERTAIN)",
+                "اگر سرور پاسخ ERROR بدهد (مثلاً فیلد ناقص یا تغییر وضعیت غیرمجاز)، خطا قطعی است و کلاینت هرگز آن را خودکار تکرار نمی‌کند (کد خروج 2). اما اگر پیش از رسیدن Application ACK اتصال قطع یا Timeout شود، عملیات ممکن است روی سرور Commit شده باشد؛ پس کلاینت با حفظ دقیق همان request_id تلاش مجدد محدود می‌کند و اگر باز هم پاسخی نگرفت وضعیت را «نامشخص / تأییدنشده» (کد خروج 3) اعلام می‌کند.",
+            ),
+            (
+                "تراکنش اتمیک SQLite (BEGIN IMMEDIATE + WAL + synchronous=FULL)",
+                "درج/تغییر در جدول incidents و ثبت نتیجه در processed_requests داخل یک تراکنش واحد انجام می‌شود. بنابراین حتی با توقف ناگهانی kill -9 (سناریو ۶) هرگز حالتی رخ نمی‌دهد که رخداد ثبت شده باشد ولی شناسه درخواستش ثبت نشده باشد یا برعکس؛ همچنین در ارسال هم‌زمان دو درخواست تکراری (سناریو ۵) قفل تراکنش تضمین می‌کند عملیات دقیقاً یک‌بار اجرا شود.",
+            ),
+            (
+                "قلاب خطای یک‌بارمصرف drop-before-ack با TCP RST در سمت سرور",
+                "برای سناریو ۴ وقتی دستور arm-drop-before-ack روی WebServer زده شود، سرور درخواست بعدی را کامل در SQLite ذخیره (Commit) می‌کند ولی بلافاصله قبل از ارسال فریم ACK با SO_LINGER=(1,0) اتصال را با RST می‌بندد. به این ترتیب کلاینت دقیقاً همان بسته اصلی را با همان request_id دوباره می‌فرستد و با پرچم duplicate=true نتیجه ثبت‌شده قبلی را می‌گیرد.",
+            ),
+        ],
+        kind="why",
+    )
+
+    add_h2(doc, "۲.۳ دستورات آماده ارائه برای سامانه TCP")
+    add_code_block(
+        doc,
+        "دستورات کلیدی تست و ارائه (همگی در Quick Commands داشبورد MedNet Ops هم قرار گرفته‌اند):",
+        """# روی WebServer (مدیریت سرور، دیتابیس، تغییر وضعیت و تزریق خطا):
+/lab/app/tcp-ctl.sh status | start | stop | kill-hard
+/lab/app/tcp-ctl.sh dump-db                     # نمایش زنده جداول incidents و processed_requests
+/lab/app/tcp-ctl.sh arm-drop-before-ack         # مسلح کردن خطای سناریو ۴ (قطع TCP پس از Commit و قبل از ACK)
+python3 /lab/app/tcp_admin.py update --incident-id INC-DEMO-1 --status IN_PROGRESS
+python3 /lab/app/tcp_admin.py update --incident-id INC-DEMO-1 --status RESOLVED
+
+# روی HTTPclient / HTTPclientB (ارسال گزارش، پیگیری و تست‌های Framing/خطا):
+python3 /lab/app/tcp_client.py submit --incident-id INC-DEMO-1 --origin hospital-a \\
+    --category CARDIAC --priority CRITICAL --description "Demo alert" --request-id req-demo-1
+python3 /lab/app/tcp_client.py list
+python3 /lab/app/tcp_fault_tester.py partial-hold --incident-id INC-P --request-id req-p --hold-seconds 5
+python3 /lab/app/tcp_fault_tester.py coalesced --prefix INC-C
+python3 /lab/app/tcp_fault_tester.py concurrent-dup --op UPDATE --incident-id INC-DEMO-1 --request-id req-race --new-status IN_PROGRESS""",
+    )
+
+    add_h2(doc, "۲.۴ خلاصه نتایج تست‌های واقعی انجام‌شده (سناریوهای ۱ تا ۶، ۱۵ و ۱۷)")
+    add_body(
+        doc,
+        "اسکریپت scripts/verify_tcp.py هر ۸ سناریوی TCP را زنده روی کانتینرهای GNS3 اجرا کرد و خروجی کامل آن در logs/phase2_tcp_verification.log و دو فایل ضبط بسته در captures/scenario2_3_tcp_framing.pcap و captures/scenario4_tcp_retry_ack.pcap ذخیره شده‌اند:",
+    )
+
+    add_table(
+        doc,
+        ["سناریو", "آزمایش اجراشده", "نتیجه واقعی مشاهده‌شده و شاهد"],
+        [
+            [
+                "سناریو ۱\nعملکرد عادی",
+                "ثبت گزارش از هر دو بیمارستان (هم از dispatch و هم زنجیره reports)، تغییر وضعیت مجاز و ارسال تغییر وضعیت‌های غیرمجاز و درخواست‌های نامعتبر",
+                "گزارش‌های INC-101، INC-102 و INC-201 ثبت شدند؛ INC-101 به IN_PROGRESS و RESOLVED رفت؛ پرش RECEIVED→RESOLVED، برگشت RESOLVED→IN_PROGRESS و ۵ پیام نامعتبر همگی با DEFINITE_ERROR (تلاش=۱، بدون تکرار خودکار) رد شدند.",
+            ],
+            [
+                "سناریو ۲\nهم‌زمانی و نیمه‌کاره",
+                "ارسال نصف فریم از بیمارستان A و باز نگه داشتن اتصال به مدت ۴ ثانیه، هم‌زمان ثبت ۲ گزارش کامل از بیمارستان B، سپس تکمیل پیام A + تست قطع اتصال وسط فریم (incomplete-eof)",
+                "هر دو گزارش بیمارستان B فوری CONFIRMED شدند؛ پس از ارسال نیمه دوم پیام A، گزارش INC-S2-A هم ثبت شد؛ پیام ناقصِ قطع‌شده (INC-S2-GHOST) ثبت نشد (NOT_FOUND). ضبط در scenario2_3_tcp_framing.pcap.",
+            ],
+            [
+                "سناریو ۳\nترکیب پیام‌ها",
+                "ارسال ۲ فریم چسبیده + ۱ فریم کامل و نصف بعدی + پیام معتبر/JSON خراب/نوع ناشناخته/پیام معتبر روی یک اتصال + تست فریم بزرگ‌تر از 1 MiB",
+                "هر ۶ فریم معتبر ACK و هر ۲ فریم محتواخراب ERROR گرفتند و اتصال زنده ماند؛ فریم با طول غیرمجاز خطای FRAME_TOO_LARGE گرفت و فقط همان اتصال بسته شد در حالی که سرور سالم ماند.",
+            ],
+            [
+                "سناریو ۴\nقطع قبل از ACK",
+                "مسلح کردن arm-drop-before-ack روی WebServer و ثبت گزارش یک‌بار با retries=1 و یک‌بار با retries=3",
+                "با retries=1 کلاینت دقیقاً وضعیت UNCERTAIN (کد ۳) داد و تکرار دستی همان request_id پاسخ duplicate=True گرفت؛ با retries=3 تلاش دوم خودکار وصل شد و با duplicate=True تأیید شد (فقط ۱ ردیف در SQLite). ضبط در scenario4_tcp_retry_ack.pcap.",
+            ],
+            [
+                "سناریو ۵\nتکراری، تعارض و هم‌زمانی",
+                "ارسال مجدد یکسان، ارسال همان request_id با محتوای متفاوت، ارسال incident_id تکراری با request_id جدید، دو Thread هم‌زمان UPDATE یکسان و تکرار UPDATE قدیمی پس از RESOLVED",
+                "تکرار یکسان duplicate=True داد؛ تغییر محتوا REQUEST_ID_CONFLICT داد؛ incident تکراری DUPLICATE_INCIDENT_ID داد؛ در مسابقه ۲ Thread یکی duplicate=False و دیگری True شد؛ تکرار UPDATE قدیمی روی رخداد RESOLVED باعث برگشت وضعیت نشد.",
+            ],
+            [
+                "سناریو ۶\nبازیابی پس از ری‌استارت",
+                "توقف عادی (stop/start) و همچنین کشتن ناگهانی سرور با SIGKILL (kill -9) پس از ثبت INC-S6-KILL و سپس بررسی LIST و ارسال مجدد request_id قبلی",
+                "در هر دو حالت (توقف عادی و kill -9) تمام رخدادها و جدول processed_requests کاملاً حفظ شدند و تکرار درخواست قبلی همچنان duplicate=True برگرداند.",
+            ],
+            [
+                "سناریو ۱۵\nقطع DNS وسط TCP",
+                "باز کردن اتصال TCP، توقف Parent BIND9 روی WebServer، ارسال پیام روی همان اتصال باز، سپس اتصال جدید با کش گرم و بعد از flush با کش سرد",
+                "(الف) روی اتصال باز قبلی ثبت INC-S15 موفق بود؛ (ب) اتصال جدید با کش گرم Resolver موفق بود؛ (ج) پس از flush، اتصال جدید با خطای شفاف DNS (UNCERTAIN) شکست خورد؛ (د) پس از روشن شدن Parent DNS خودکار بازیابی شد.",
+            ],
+            [
+                "سناریو ۱۷\nقطع مستقل سرویس TCP",
+                "توقف سرور TCP روی پورت 9100 در حالی که شبکه و DNS سالم هستند و بررسی dig، ping و کلاینت TCP",
+                "نام dispatch.emergency.test به 10.40.0.58 تبدیل شد (DNS سالم)، ping با 0% افت موفق بود (لایه ۳ سالم)، اما کلاینت TCP خطای ConnectionRefusedError گرفت (سرویس لایه ۷ خاموش).",
+            ],
+        ],
+        col_widths_cm=[2.6, 5.8, 8.8],
+    )
+
+    if TCP_LOG.is_file():
+        tlog = TCP_LOG.read_text(encoding="utf-8", errors="replace")
+        thl = []
+        for ln in tlog.splitlines():
+            s = ln.strip()
+            if any(
+                s.startswith(p)
+                for p in (
+                    "[SCENARIO",
+                    "Hospital A SUBMIT",
+                    "Hospital B submitted",
+                    "Invalid transitions",
+                    "Part A",
+                    "Part B",
+                    "5a)",
+                    "5b)",
+                    "5c)",
+                    "5e)",
+                    "6a)",
+                    "6b)",
+                    "(a) ",
+                    "(b) ",
+                    "(c) ",
+                    "(d) ",
+                    "Saved capture",
+                    "ALL PHASE 2",
+                )
+            ):
+                thl.append(s)
+        tsnippet = "\n".join(thl[:38])
+    else:
+        tsnippet = "(در انتظار تکمیل اجرای verify_tcp.py)"
+
+    add_code_block(doc, "گزیده خروجی واقعی ثبت‌شده در logs/phase2_tcp_verification.log:", tsnippet)
+
+    add_callout(
+        doc,
+        "اگر TA در جلسه ارائه درباره TCP پرسید چه بگوییم؟ (تقلب مفهومی سریع)",
+        [
+            (
+                "چرا موفقیت تابع sendall() یا برقرار بودن TCP کافی نیست؟ (بخش ۷.۴)",
+                "sendall() فقط یعنی بایت‌ها تحویل بافر کرنل سیستم خودمان شده؛ حتی TCP ACK لایه ۴ هم فقط یعنی کرنل مقصد بسته را گرفته، نه اینکه برنامه سرور آن را پردازش و در SQLite ذخیره کرده باشد. به همین دلیل فقط دریافت Application ACK (فریم JSON با type=ACK و request_id متناظر) موفقیت قطعی عملیات را تأیید می‌کند.",
+            ),
+            (
+                "وقتی پیام ناقص وسط دو پیام معتبر می‌آید چه فرقی با خرابی Framing دارد؟ (بخش ۷.۲)",
+                "اگر هدر ۴بایتی طول معتبر باشد (مرز پیام سالم است) ولی بدنه JSON خراب یا نوع عملیات ناشناخته باشد، سرور دقیقاً همان N بایت را مصرف می‌کند، یک فریم ERROR برمی‌گرداند و اتصال را باز نگه می‌دارد تا پیام‌های معتبر بعدی روی همان اتصال بدون اختلال پردازش شوند. اما اگر خود هدر طول نامعتبر باشد (صفر یا > 1 MiB)، دیگر مرز پیام‌های بعدی قابل تشخیص نیست پس فقط همان یک اتصال را تمیز می‌بندیم.",
+            ),
+            (
+                "تفاوت ۳ حالت تکراری و تعارض در بخش ۷.۶ چیست؟",
+                "(۱) همان request_id + همان محتوا ← تکرار سالم (Idempotent Retry): نتیجه ثبت‌شده قبلی با duplicate=true برمی‌گردد بدون تغییر دوباره وضعیت. (۲) همان request_id + محتوای متفاوت ← تعارض شناسه (REQUEST_ID_CONFLICT) و رد قطعی. (۳) request_id جدید + incident_id موجود ← جلوگیری از ثبت رخداد تکراری (DUPLICATE_INCIDENT_ID).",
+            ),
+            (
+                "تفاوت سناریو ۱۵ (قطع DNS) با سناریو ۱۷ (قطع سرویس TCP) چیست؟",
+                "در سناریو ۱۵ بعد از برقراری اتصال TCP، سوکت با چهارگانه (IP/Port مبدا و مقصد) کار می‌کند و دیگر کاری به DNS ندارد؛ پس اتصال بازِ فعلی ادامه می‌یابد، اتصال جدید تا قبل از انقضای TTL از کش Resolver جواب می‌گیرد و بعد از انقضای کش شکست می‌خورد. در سناریو ۱۷ هم IP (پینگ) و هم DNS کاملاً سالم‌اند، ولی چون هیچ پروسه‌ای روی پورت 9100 گوش نمی‌دهد، کرنل سرور با TCP RST (Connection Refused) جواب می‌دهد.",
+            ),
+        ],
+        kind="qa",
+    )
+
     # Placeholder note for upcoming phases
     add_h1(doc, "مراحل بعدی (در ادامه کار به همین فایل اضافه می‌شوند)")
-    add_bullet(doc, "مرحله ۲ — سامانه TCP مدیریت رخدادها: ", "طراحی پروتکل Length-Prefixed JSON، مدیریت چند کلاینت هم‌زمان با بافر مجزا، Application ACK، تشخیص تکراری و تعارض شناسه با SQLite، و تست سناریوهای ۱ تا ۶ و ۱۵ و ۱۷.")
     add_bullet(doc, "مرحله ۳ — سامانه UDP دستورالعمل‌های اضطراری: ", "طراحی فرستنده هم‌زمان و گیرنده با ACK، Timeout، Retry محدود، تشخیص تکراری و مدیریت ACKهای نامعتبر/تأخیردار (سناریوهای ۷ تا ۱۰).")
-    add_bullet(doc, "مرحله ۴ — انتقال سرویس، سناریوهای ترکیبی و داشبورد ارائه: ", "انتقال کنترل‌شده به بیمارستان B (بخش ۱۲)، ۳ سناریوی ترکیبی با قطع لینک RIPv2 (بخش ۱۳)، مستند پروتکل (بخش ۱۸)، بخش‌های امتیازی و افزودن پنل کنترل زنده به داشبورد.")
+    add_bullet(doc, "مرحله ۴ — انتقال سرویس، سناریوهای ترکیبی و داشبورد ارائه: ", "انتقال کنترل‌شده به بیمارستان B (بخش ۱۲)، ۳ سناریوی ترکیبی با قطع لینک RIPv2 (بخش ۱۳)، مستند پروتکل (بخش ۱۸)، بخش‌های امتیازی و نهایی‌سازی داشبورد.")
 
     doc.save(OUT_DOCX)
     print(f"Generated Persian walkthrough Word doc -> {OUT_DOCX} ({OUT_DOCX.stat().st_size} bytes)")

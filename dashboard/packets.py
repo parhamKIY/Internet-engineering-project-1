@@ -1,6 +1,7 @@
 """Read Ethernet PCAP records as metadata for the topology view."""
 
 import hashlib
+import json
 import re
 import socket
 import struct
@@ -54,6 +55,64 @@ def decode_dns(payload):
         "answers": ancount,
         "authorities": nscount,
         "additionals": arcount,
+    }
+
+
+def decode_incident_tcp(payload):
+    """Decode one or more 4-byte length-prefixed JSON Incident Protocol frames (port 9100)."""
+    if not payload:
+        return None
+    if len(payload) < 5:
+        return f"Incident Fragment ({len(payload)}B)", {"fragment_bytes": len(payload)}
+    msgs = []
+    pos = 0
+    partial = False
+    while pos + 4 <= len(payload) and len(msgs) < 8:
+        (flen,) = struct.unpack_from("!I", payload, pos)
+        if flen == 0 or flen > 1_048_576:
+            if pos == 0:
+                if all(32 <= b < 127 or b in (9, 10, 13) for b in payload[:min(8, len(payload))]):
+                    return f"Incident Continuation ({len(payload)}B)", {"fragment_bytes": len(payload), "continuation": True}
+                return f"Incident BadFrame (declared={flen}B)", {"declared_length": flen}
+            break
+        end = pos + 4 + flen
+        if end > len(payload):
+            partial = True
+            break
+        try:
+            obj = json.loads(payload[pos + 4:end].decode("utf-8"))
+            if isinstance(obj, dict):
+                msgs.append(obj)
+        except Exception:
+            msgs.append({"type": "INVALID_JSON"})
+        pos = end
+    if not msgs:
+        return f"Incident Partial ({len(payload)}B)", {"fragment_bytes": len(payload), "partial": True}
+    first = msgs[0]
+    mtype = first.get("type", "?")
+    req_id = first.get("request_id") or ""
+    if mtype == "ACK":
+        dup = " [DUP]" if first.get("duplicate") else ""
+        op = first.get("operation", "")
+        summary = f"ACK{dup} {op} ({req_id})"
+    elif mtype == "ERROR":
+        summary = f"ERROR {first.get('error_code', '')} ({req_id})"
+    else:
+        inc = (first.get("payload") or {}).get("incident_id") or ""
+        summary = f"{mtype} {inc} ({req_id})".strip()
+    if len(msgs) > 1:
+        summary = f"[{len(msgs)} frames] " + summary
+    if partial:
+        summary += " +partial"
+    return summary, {
+        "frames_in_segment": len(msgs),
+        "partial_tail": partial,
+        "type": mtype,
+        "request_id": req_id or None,
+        "operation": first.get("operation"),
+        "duplicate": first.get("duplicate"),
+        "error_code": first.get("error_code"),
+        "message": first.get("message"),
     }
 
 
@@ -133,6 +192,9 @@ def decode(frame):
                 if {sport, dport} & {80, 8080} and (application := http_line(payload)):
                     proto = "HTTP"
                     detail = f"{application['method']} {application['path']}" if "method" in application else f"HTTP {application['status']}"
+                elif 9100 in (sport, dport) and payload and (inc_info := decode_incident_tcp(payload)):
+                    proto = "INCIDENT"
+                    detail, application = inc_info
         else:
             length, checksum = struct.unpack_from("!HH", data, 4)
             payload = data[8:length]
