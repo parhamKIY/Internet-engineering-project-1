@@ -12,7 +12,9 @@ window.labGuide = n => {
     ["RIPv2 status",'vtysh -c "show ip rip status"'],["RIP routes",'vtysh -c "show ip route rip"'],
     ["FRR running config",'vtysh -c "show running-config"'],["IPv4 forwarding","cat /proc/sys/net/ipv4/ip_forward"],
     ["Route to command center","ip route get 10.40.0.58"],["Route to external network","ip route get 198.51.100.2"],
-    ...(n.name === "R3" ? [["NAT rules (nftables)","nft list ruleset"],["TCP conntrack","conntrack -L -p tcp"],["Ping external host","ping -c 4 198.51.100.2"]]
+    ...(n.name === "R3" ? [["NAT rules (nftables)","nft list ruleset"],["TCP conntrack","conntrack -L -p tcp"],["Ping external host","ping -c 4 198.51.100.2"],
+        ["Failover: disable R1–R3 (eth0)","ip link set eth0 down"],["Recovery: enable R1–R3 (eth0)","ip link set eth0 up"],
+        ["Failover: disable R2–R3 (eth1)","ip link set eth1 down"],["Recovery: enable R2–R3 (eth1)","ip link set eth1 up"]]
       : [["Ping direct R3 link","ping -c 4 "+(n.name === "R1" ? "10.40.0.70" : "10.40.0.74")],
         ["Direct link status","ip -br link show eth0"],["Failover: disable direct link","ip link set eth0 down"],["Recovery: re-enable direct link","ip link set eth0 up"]])];
   if (n.name === "WebServer") return [
@@ -63,7 +65,11 @@ window.labGuide = n => {
   if (n.name === "HTTPclientB") return [
     ["TCP Submit incident (Hospital B)",'python3 /lab/app/tcp_client.py submit --incident-id INC-DEMO-B1 --origin hospital-b --category TRAUMA --priority HIGH --description "Hospital B trauma arrival" --request-id req-demo-b1'],
     ["TCP List all incidents","python3 /lab/app/tcp_client.py list"],
-    ["Backup TCP Server start/status","/lab/app/tcp-ctl.sh status"],
+    ["Backup TCP Server start/status","/lab/app/tcp-ctl.sh start && /lab/app/tcp-ctl.sh status"],
+    ["Backup TCP Server stop","/lab/app/tcp-ctl.sh stop"],
+    ["Backup TCP Dump SQLite DB","/lab/app/tcp-ctl.sh dump-db"],
+    ["Backup Admin: update -> IN_PROGRESS","python3 /lab/app/tcp_admin.py update --incident-id INC-MIG-1 --status IN_PROGRESS"],
+    ["Backup UDP Send -> Hospital A",'python3 /lab/app/udp_sender.py send --dest hospital-a.emergency.test --alert-id ALT-MIG-1 --incident-id INC-MIG-1 --priority CRITICAL --instruction "Issued from Backup Command Center (Hospital B)"'],
     ["UDP Receiver status & DB","/lab/app/udp-ctl.sh status && /lab/app/udp-ctl.sh dump-db"],
     ["Fault S9: Send spoofed wrong-endpoint ACK","python3 /lab/app/udp_fault_tester.py spoof-ack --target-host center.emergency.test --target-port 9205 --alert-id ALT-DEMO-A --claimed-receiver hospital-a.emergency.test"],
     ["Fault S10: Stop / Start UDP Receiver","/lab/app/udp-ctl.sh stop"],

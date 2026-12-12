@@ -121,6 +121,14 @@ case "${1:-status}" in
         echo "=== processed_requests ==="
         sqlite3 -header -column "$DB_FILE" "SELECT request_id, operation, substr(payload_hash,1,12) AS hash, created_at FROM processed_requests ORDER BY created_at;" 2>/dev/null || echo "(empty)"
         ;;
+    checkpoint-db)
+        if [ -f "$DB_FILE" ]; then
+            sqlite3 "$DB_FILE" "PRAGMA wal_checkpoint(TRUNCATE);"
+            echo "Checkpointed SQLite WAL into $DB_FILE."
+        else
+            echo "No database file at $DB_FILE."
+        fi
+        ;;
     reset-db)
         was_up=0
         if is_running; then
@@ -137,7 +145,7 @@ case "${1:-status}" in
         tail -n "${2:-30}" "$LOG_FILE" 2>/dev/null || echo "(no server log yet)"
         ;;
     *)
-        echo "Usage: $0 {start|stop|kill-hard|restart|status|arm-drop-before-ack|arm-delay-ack [sec]|clear-faults|dump-db|reset-db|logs [n]}"
+        echo "Usage: $0 {start|stop|kill-hard|restart|status|arm-drop-before-ack|arm-delay-ack [sec]|clear-faults|dump-db|checkpoint-db|reset-db|logs [n]}"
         exit 1
         ;;
 esac
