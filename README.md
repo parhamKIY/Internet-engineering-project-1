@@ -1,0 +1,117 @@
+# Fault-Tolerant Distributed Emergency Incident Management System
+
+**University of Isfahan · Internet Engineering · Project 2**
+
+A fault-tolerant distributed emergency management system built with **pure TCP & UDP socket programming**, a **hierarchical private DNS infrastructure** (`BIND9` + `Unbound`), **atomic SQLite WAL persistence**, **RIPv2 dynamic failover**, and a live web operations dashboard (**MedNet Ops**).
+
+- [Protocol Specification (Section 18)](PROTOCOL_SPEC.md)
+- [Wireshark Packet Analysis Guide (Section 14)](WIRESHARK_ANALYSIS.md)
+- [Assignment Specification (Persian PDF)](IE_P2.pdf)
+- [Teammate Handoff & Runbook (Persian)](HANDOFF.md)
+
+---
+
+## 1. Architecture & Network Plan
+
+Built directly atop the Project 1 triangular `RIPv2` backbone (`R1`, `R2`, `R3` running FRR):
+
+| Node | Subnet / IP | Role in Project 2 |
+| --- | --- | --- |
+| **WebServer** (Command Center) | `10.40.0.58/29` (GW `10.40.0.57`) | Primary TCP Incident Server (`:9100`), UDP Instruction Sender (`udp_sender.py`), Parent Authoritative DNS (`emergency.test`, BIND9) |
+| **HTTPclient** (Hospital A) | `10.40.0.4/27` (GW `10.40.0.1`) | Hospital A TCP Client, UDP Instruction Receiver (`:9200`), Caching DNS Resolver (`10.40.0.4:53`, Unbound) |
+| **HTTPclientB** (Hospital B) | `10.40.0.36/28` (GW `10.40.0.33`) | Hospital B TCP Client, UDP Instruction Receiver (`:9200`), Child Authoritative DNS (`hospital-b.emergency.test`, BIND9), Backup TCP Service Host (`:9100`) |
+| **EXTpc** (External Network) | `198.51.100.2/30` (GW `198.51.100.1`) | Simulated external network behind `R3` NAT/PAT (`nftables`) |
+| **R1 / R2 / R3** | `10.40.0.64/30`, `.68/30`, `.72/30` | Triangular `RIPv2` routers (`R1–R3` direct `eth0↔eth0`, `R2–R3` `eth0↔eth1`, `R1–R2` `eth1↔eth1`) |
+
+### Hierarchical Private DNS (`emergency.test`)
+
+- **Parent Authoritative (`WebServer`, `10.40.0.58`)**: `SOA`, `NS` (`ns1.emergency.test`), `A` (`ns1`, `center`, `hospital-a`), `CNAME` (`dispatch -> center`, `reports -> dispatch`, TTL `30s`), real delegation `hospital-b.emergency.test NS ns1.hospital-b.emergency.test` + Glue `A` (`10.40.0.36`).
+- **Child Authoritative (`HTTPclientB`, `10.40.0.36`)**: `SOA`, `NS`, `A` (`ns1`, `node`, `backup` in `hospital-b.emergency.test`).
+- **Caching Resolver (`HTTPclient`, `10.40.0.4`)**: Unbound (`prefetch: no`, `serve-expired: no`, `cache-max-negative-ttl: 60`) configured *only* with a `stub-zone` for `emergency.test -> 10.40.0.58` so child queries traverse real DNS delegation & referrals.
+
+---
+
+## 2. Repository Layout
+
+```
+app/            Pure-socket TCP server/client/admin/fault-tester, UDP sender/receiver/fault-tester, SQLite storage, ctl scripts
+dns/            BIND9 parent & child zone configs + Unbound resolver config + ctl scripts
+dashboard/      MedNet Ops web dashboard with live packet decoder (DNS, INCIDENT, ALERT, RIP) and node quick-commands
+docker/         Dockerfile.linux (monet-ie-linux:2 image with bind9, unbound, dig, sqlite3, tcpdump)
+lab/            Portable GNS3 project (IE-P2-Lab.gns3project)
+scripts/        Auto-discovery, deployment, verification (DNS/TCP/UDP/Phase 4), migration, and walkthrough builder
+tests/          Local loopback real-socket integration test suite (no GNS3 VM required)
+captures/       Wireshark .pcap evidence files for evaluation scenarios
+logs/           Captured verification run transcripts
+```
+
+---
+
+## 3. Quick Start & Running the Lab
+
+### A. Run Local Protocol Integration Tests (No GNS3 VM Needed)
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### B. First-Time GNS3 VM Setup on a Fresh Windows Machine
+
+1. Import `GNS3 VM.ova` into **VMware Workstation**, then in GNS3 enable `Preferences → GNS3 VM` (or update `GNS3_VM_IP` in `lab-config.cmd`).
+2. Load the two lab Docker images onto GNS3 VM:
+   ```sh
+   sudo docker image load -i monet-ie-p2-images.tar.gz
+   ```
+3. In GNS3 GUI: `File → Import portable project` and select `lab/IE-P2-Lab.gns3project`.
+4. Launch with `Start-Lab.cmd` and open the live web UI with `Start-Dashboard.cmd` (`http://127.0.0.1:38120/`).
+
+### C. Deploy & Verify All 4 Phases on the Running Lab
+
+```powershell
+# Deploy latest configs & app code into containers (auto-discovers live Project ID)
+python scripts/deploy_dns.py
+python scripts/deploy_tcp.py
+python scripts/deploy_udp.py
+
+# Run automated verification suites
+python scripts/verify_dns.py      # Scenarios 11-14 + TTL + Negative Caching
+python scripts/verify_tcp.py      # Scenarios 1-6, 15, 17
+python scripts/verify_udp.py      # Scenarios 7-10 + S17 independence
+python scripts/verify_phase4.py   # Scenarios 12, 13.1-13.3, 16 + Bonus 17.3
+
+# Manual controlled migration helper (Section 12)
+python scripts/migrate_service.py to-backup
+python scripts/migrate_service.py status
+python scripts/migrate_service.py to-primary --sync-back --flush-resolver
+```
+
+---
+
+## 4. Section 16 Acceptance Criteria Checklist (All 24 Requirements)
+
+| # | Requirement | Status | Implementation & Evidence |
+|---|---|---|---|
+| 1 | DNS Infrastructure | ✅ Implemented & Verified | `dns/parent/`, `dns/child/`, `logs/phase1_dns_verification.log` |
+| 2 | DNS Delegation | ✅ Implemented & Verified | Parent referral + Glue (`ns1.hospital-b`), `captures/scenario11_dns_delegation.pcap` |
+| 3 | DNS Caching & TTL | ✅ Implemented & Verified | Independent `CNAME=30s` vs `A=90s` (`verify_dns.py` S12) |
+| 4 | Negative Caching | ✅ Implemented & Verified | `NXDOMAIN` cached for 30s SOA minimum (`verify_dns.py` S13) |
+| 5 | Name Resolution (No Static IPs) | ✅ Implemented & Verified | `dispatch.emergency.test` / `reports.emergency.test` via `/etc/resolv.conf` |
+| 6 | TCP Protocol | ✅ Implemented & Verified | `SUBMIT`, `GET_STATUS`, `UPDATE`, `LIST`, `ACK`, `ERROR` (`app/protocol.py`) |
+| 7 | Concurrent Connections | ✅ Implemented & Verified | Per-connection threads (`app/tcp_server.py`), S2 in `verify_tcp.py` |
+| 8 | Message Framing | ✅ Implemented & Verified | 4-byte length prefix + `FrameBuffer`, `captures/scenario2_3_tcp_framing.pcap` |
+| 9 | Error Handling | ✅ Implemented & Verified | Invalid JSON/fields/state rejected without stopping server (`invalid-suite`) |
+| 10 | Application ACK | ✅ Implemented & Verified | JSON `ACK` required; `RST` before ACK yields `UNCERTAIN` (`scenario4_tcp_retry_ack.pcap`) |
+| 11 | TCP Retries | ✅ Implemented & Verified | Bounded retries preserving `request_id` (`app/tcp_client.py`) |
+| 12 | Duplicate Detection | ✅ Implemented & Verified | Full Section 7.6 5-case matrix (`app/storage.py`) |
+| 13 | Persistent Storage | ✅ Implemented & Verified | SQLite WAL + `synchronous=FULL`; survives `SIGTERM` & `SIGKILL` (S6) |
+| 14 | UDP Communication | ✅ Implemented & Verified | Independent UDP `:9200` (`app/udp_sender.py`, `app/udp_receiver.py`) |
+| 15 | UDP Retries | ✅ Implemented & Verified | Bounded timeout/retry preserving `alert_id` (`scenario7_8_udp_retry_dedup.pcap`) |
+| 16 | UDP Deduplication | ✅ Implemented & Verified | `received_alerts` SQLite table (`exec_count=1`, `ALERT_ID_CONFLICT`) |
+| 17 | Concurrent UDP Alerts | ✅ Implemented & Verified | `select()` event loop + strict IP/receiver ACK check (`scenario9_10_udp_concurrent_faults.pcap`) |
+| 18 | DNS Outage | ✅ Implemented & Verified | S14 (child outage) & S15 (parent outage vs warm/cold cache) |
+| 19 | Link Failure (`RIPv2`) | ✅ Implemented (`verify_phase4.py`) | S16 & S13.1/S13.3 (`R1–R3` `eth0` failover & convergence) |
+| 20 | Controlled Service Migration | ✅ Implemented (`migrate_service.py`) | `dispatch` CNAME switched to `backup.hospital-b.emergency.test` (S12.2) |
+| 21 | Post-Migration Data & Dedup | ✅ Implemented (`verify_phase4.py`) | SQLite state transferred; pre-migration incidents & `request_id`s preserved (S12.3) |
+| 22 | Combined Scenarios (13.1–13.3) | ✅ Implemented (`verify_phase4.py`) | S13.1 (drop+link cut), S13.2 (migration+stale DNS), S13.3 (UDP+link cut) |
+| 23 | Packet Analysis (Wireshark) | ✅ Documented (`WIRESHARK_ANALYSIS.md`) | All 13 Section 14 rows mapped to PCAPs & display filters |
+| 24 | Evaluator Controlled Faults | ✅ Implemented & Verified | `tcp-ctl.sh`, `udp-ctl.sh`, `dns-ctl.sh`, `*_fault_tester.py`, `tests/` |

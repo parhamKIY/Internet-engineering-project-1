@@ -13,6 +13,7 @@ OUT_DOCX = ROOT / "IE_P2_Walkthrough_FA.docx"
 DNS_LOG = ROOT / "logs" / "phase1_dns_verification.log"
 TCP_LOG = ROOT / "logs" / "phase2_tcp_verification.log"
 UDP_LOG = ROOT / "logs" / "phase3_udp_verification.log"
+PHASE4_LOG = ROOT / "logs" / "phase4_migration_combined.log"
 
 FONT_FA = "Vazirmatn"
 FONT_CODE = "Consolas"
@@ -292,7 +293,7 @@ def build_doc():
             ["مرحله ۱", "زیرساخت سلسله‌مراتبی DNS (بخش ۵ و سناریوهای ۱۱ تا ۱۴)", "انجام و تست شد", "BIND9 Parent/Child + Unbound Resolver + PCAP Delegation"],
             ["مرحله ۲", "پروتکل و سرویس TCP مدیریت رخدادها + Framing + Idempotency + SQLite", "انجام و تست شد", "سوکت خالص TCP:9100 + SQLite WAL + تست ۸ سناریو + ۲ PCAP"],
             ["مرحله ۳", "سامانه مستقل ارسال و دریافت دستورالعمل اضطراری روی UDP (بخش ۹)", "انجام و تست شد", "UDP:9200 هم‌زمان + Dedup + ACK نامعتبر/تأخیردار + ۲ PCAP"],
-            ["مرحله ۴", "انتقال کنترل‌شده سرویس، سناریوهای ترکیبی قطع لینک، مستند پروتکل و تحویل", "تحویل به هم‌گروهی", "بخش ۱۲، ۱۳، ۱۶، ۱۴، ۱۸ و ۲۰ (شرح دقیق در HANDOFF.md)"],
+            ["مرحله ۴", "انتقال کنترل‌شده سرویس، سناریوهای ترکیبی قطع لینک، مستند پروتکل و تحویل", "پیاده‌سازی و تست محلی کامل", "migrate_service.py + verify_phase4.py + tests/ + PROTOCOL_SPEC.md + WIRESHARK_ANALYSIS.md"],
         ],
         col_widths_cm=[2.0, 6.2, 2.8, 6.2],
     )
@@ -932,16 +933,74 @@ python3 /lab/app/udp_sender.py batch --alerts-json '[{"alert_id":"ALT-B1","incid
         kind="qa",
     )
 
-    # Remaining phase for teammate handoff
-    add_h1(doc, "مرحله ۴ — کارهای باقی‌مانده برای تکمیل پروژه (تحویل به هم‌گروهی)")
+    # =========================================================================
+    # PHASE 4: MIGRATION, RIPv2 FAILOVER, COMBINED SCENARIOS & DELIVERY
+    # =========================================================================
+    add_h1(doc, "مرحله ۴ — انتقال کنترل‌شده سرویس، خرابی مسیر RIPv2، سناریوهای ترکیبی و تحویل نهایی")
     add_body(
         doc,
-        "تا پایان مرحله ۳، تمام زیرساخت شبکه و هر سه سامانه اصلی (DNS سلسله‌مراتبی، TCP مدیریت رخدادها و UDP دستورالعمل‌های اضطراری — ۱۷ معیار از ۲۱ معیار ارزیابی) کامل پیاده‌سازی، تست و روی شاخه project-2 در گیت‌هاب ثبت شده‌اند. "
-        "بخش‌های باقی‌مانده که در فایل HANDOFF.md با جزئیات کامل برای هم‌گروهی توضیح داده شده‌اند عبارت‌اند از:",
+        "در مرحله ۴، چرخه کامل تاب‌آوری توزیع‌شده سامانه تکمیل شد: انتقال کنترل‌شده سرویس مدیریت رخدادها به بیمارستان دوم (بخش ۱۲)، "
+        "تحلیل هم‌زمانی خطاهای TCP/UDP با خرابی لینک RIPv2 و کش قدیمی DNS (بخش ۱۳ و سناریو ۱۶)، مجموعه تست خودکار محلی با سوکت واقعی (tests/)، "
+        "مستند رسمی پروتکل (PROTOCOL_SPEC.md — بخش ۱۸) و راهنمای تحلیل ترافیک Wireshark (WIRESHARK_ANALYSIS.md — بخش ۱۴).",
     )
-    add_bullet(doc, "۱. انتقال کنترل‌شده سرویس به بیمارستان B (بخش ۱۲ — معیارهای ۲۰ و ۲۱): ", "توقف سرور TCP روی WebServer، کپی فایل incidents.db به HTTPclientB، روشن کردن سرور جایگزین روی HTTPclientB:9100، اجرای /lab/dns/dns-ctl.sh switch-to-backup، تست قبل/بعد از انقضای TTL ۳۰ ثانیه‌ای، مشاهده گزارش‌های قبلی، ثبت/تغییر وضعیت جدید، تکرار request_id قبلی و ارسال دستورالعمل UDP از HTTPclientB.")
-    add_bullet(doc, "۲. سه سناریوی ترکیبی و قطع مسیر RIPv2 (بخش ۱۳ و سناریو ۱۶ — معیار ۱۹): ", "تست قطع لینک مستقیم R1–R3 هنگام عملیات TCP/UDP (بخش ۱۳.۱)، ترکیب قطع لینک + قطع DNS زیردامنه (بخش ۱۳.۲)، و ترکیب انتقال سرویس + قطع لینک + بازیابی (بخش ۱۳.۳) با کمک دکمه‌های Failover/Recovery روترها در داشبورد.")
-    add_bullet(doc, "۳. تحلیل نهایی Wireshark، مستند کوتاه پروتکل و تحویل نهایی (بخش‌های ۱۴، ۱۸ و ۲۰): ", "تکمیل اسکرین‌شات‌های Wireshark از PCAPهای موجود و جدید، نوشتن مستند ۱–۲ صفحه‌ای پروتکل (بخش ۱۸)، ضبط ویدیوی نهایی و در صورت تمایل انجام بخش‌های امتیازی ۱۷.")
+
+    add_h2(doc, "۴.۱ ابزارها و فایل‌های اضافه‌شده در مرحله ۴")
+    add_table(
+        doc,
+        ["فایل", "کاربرد و پوشش بندهای IE_P2.pdf"],
+        [
+            ["app/tcp-ctl.sh (checkpoint-db)", "تخلیه امن WAL فایل SQLite پیش از انتقال دیتابیس (PRAGMA wal_checkpoint(TRUNCATE))."],
+            ["scripts/migrate_service.py", "انتقال کنترل‌شده سرویس بین WebServer و HTTPclientB (توقف سرور مبدأ، کپی incidents.db*، شروع سرور مقصد و تغییر رکورد CNAME با dns-ctl.sh)."],
+            ["scripts/verify_phase4.py", "اجرای خودکار سناریوهای ۱۲ (۱۲.۱ تا ۱۲.۳)، ۱۶، ۱۳.۱، ۱۳.۲، ۱۳.۳ و تست امتیازی ۱۷.۳ به همراه ضبط ۲ فایل PCAP."],
+            ["tests/test_protocols_local.py", "تست واحد/یکپارچه سوکت واقعی (TCP Framing، هم‌زمانی، تعارض شناسه، Crash/Restart، Migration، UDP Retry/Dedup/Spoof/Late ACK)."],
+            ["PROTOCOL_SPEC.md", "مستند مختصر ۹بخشی پروتکل مطابق بخش ۱۸ برای نوشتن کلاینت مستقل توسط ارزیاب."],
+            ["WIRESHARK_ANALYSIS.md", "جدول ۱۳ردیفه تحلیل بسته‌های بخش ۱۴ با فیلترهای دقیق Wireshark و شماره فریم‌های PCAPهای واقعی."],
+        ],
+        col_widths_cm=[5.6, 11.6],
+        ltr_cols={0},
+    )
+
+    add_h2(doc, "۴.۲ روند اجرای انتقال کنترل‌شده سرویس و سناریوهای ترکیبی")
+    add_code_block(
+        doc,
+        "دستورات کلیدی مرحله ۴ (روی ویندوز و داخل کانتینرها):",
+        """# ۱) اجرای تست خودکار محلی (بدون نیاز به GNS3 VM):
+python -m unittest discover -s tests -v
+
+# ۲) انتقال کنترل‌شده سرویس به بیمارستان B (یا بازگشت به مرکز فرماندهی):
+python scripts/migrate_service.py to-backup
+python scripts/migrate_service.py status
+python scripts/migrate_service.py to-primary --sync-back --flush-resolver
+
+# ۳) اجرای کامل سناریوهای زنده مرحله ۴ روی GNS3 VM:
+python scripts/verify_phase4.py""",
+    )
+
+    if PHASE4_LOG.is_file():
+        p4_snippet = "\n".join(PHASE4_LOG.read_text(encoding="utf-8", errors="replace").splitlines()[:45])
+    else:
+        p4_snippet = "(پس از راه‌اندازی GNS3 VM و اجرای python scripts/verify_phase4.py خروجی زنده در logs/phase4_migration_combined.log ثبت می‌شود)"
+    add_code_block(doc, "گزیده خروجی سناریوهای مرحله ۴ (logs/phase4_migration_combined.log):", p4_snippet)
+
+    add_callout(
+        doc,
+        "نکات کلیدی مرحله ۴ برای ارائه پیش ارزیاب (TA)",
+        [
+            (
+                "چرا در تست قطع لینک R1–R3 با Docker باید هر دو سر لینک (R1:eth0 و R3:eth0) را down کرد؟",
+                "در شبکه‌سازی Docker/veth زیر GNS3، پایین آوردن یک سرِ کابل (مثلاً فقط R1:eth0) سیگنال Carrier Down را به کانتینر سمت دیگر (R3:eth0) منتقل نمی‌کند؛ پس R3 تا انقضای تایمر ۱۸۰ ثانیه‌ای RIP مسیر مستقیم را نگه می‌دارد. پایین آوردن هر دو سرِ لینک دقیقاً معادل قطع شدن فیزیکی لینک روی هر دو روتر است تا همگرایی RIPv2 روی مسیر جایگزین R1–R2–R3 سریع و واقعی رخ دهد.",
+            ),
+            (
+                "در سناریو ۱۳.۲ (انتقال سرویس + کش قدیمی DNS) چرا کلاینت بلافاصله به بیمارستان B وصل نمی‌شود؟",
+                "چون Unbound رکورد dispatch.emergency.test → center.emergency.test (10.40.0.58) را با TTL=30s در کش دارد. پس از انتقال، تا پایان TTL کلاینت همچنان به 10.40.0.58 وصل می‌شود و ConnectionRefusedError می‌گیرد که آن را صادقانه UNCERTAIN گزارش می‌کند. به‌محض انقضای TTL، همان دستور با همان نام dispatch.emergency.test و همان request_id به 10.40.0.36 وصل شده و duplicate=true می‌گیرد.",
+            ),
+            (
+                "در سناریو ۱۳.۳ اگر تعداد تلاش‌های UDP پیش از همگرایی RIPv2 تمام شود چه می‌شود؟",
+                "فرستنده پس از اتمام max_retries وضعیت را UNCONFIRMED اعلام می‌کند (نه خطای قطعی). پس از همگرایی مسیر R1–R2–R3، ارسال مجدد کنترل‌شده با همان --alert-id قبلی انجام می‌شود؛ گیرنده در udp_receiver.db تشخیص تکراری می‌دهد و بدون اجرای دوباره (execution_count=1)، تأییدیه را با duplicate=true برمی‌گرداند.",
+            ),
+        ],
+        kind="qa",
+    )
 
     doc.save(OUT_DOCX)
     print(f"Generated Persian walkthrough Word doc -> {OUT_DOCX} ({OUT_DOCX.stat().st_size} bytes)")
