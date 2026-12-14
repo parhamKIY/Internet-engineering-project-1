@@ -26,7 +26,13 @@ if ($gnsProcs) {
             $p = $pMatch.Matches[0].Groups[1].Value.Trim()
             if ($u -and $p) {
                 & curl.exe --noproxy '*' -s --max-time 2 -u "${u}:${p}" -X POST "http://127.0.0.1:3080/v2/shutdown" | Out-Null
-                Start-Sleep -Seconds 2
+                # Wait up to 25s for gns3server to gracefully stop GNS3 VM and release port 3080
+                for ($w = 0; $w -lt 25; $w++) {
+                    $srv = Get-Process gns3server -ErrorAction SilentlyContinue
+                    $portBusy = Get-NetTCPConnection -LocalPort 3080 -State Listen -ErrorAction SilentlyContinue
+                    if (-not $srv -and -not $portBusy) { break }
+                    Start-Sleep -Seconds 1
+                }
             }
         }
     }
