@@ -134,8 +134,8 @@ def main() -> None:
         dexec(C_H2, "/lab/dns/dns-ctl.sh start >/dev/null 2>&1 || true; /lab/app/tcp-ctl.sh stop >/dev/null 2>&1 || true")
         dexec(C_H1, "/lab/dns/dns-ctl.sh start >/dev/null 2>&1 || true; /lab/dns/dns-ctl.sh flush >/dev/null 2>&1 || true")
         dexec(C_WEB, "/lab/app/tcp-ctl.sh reset-db && /lab/app/tcp-ctl.sh start")
-        dexec(C_H1, "/lab/app/udp-ctl.sh start >/dev/null 2>&1 || true")
-        dexec(C_H2, "/lab/app/udp-ctl.sh start >/dev/null 2>&1 || true")
+        dexec(C_H1, "/lab/app/udp-ctl.sh reset-db && /lab/app/udp-ctl.sh start")
+        dexec(C_H2, "/lab/app/udp-ctl.sh reset-db && /lab/app/udp-ctl.sh start")
         wait_route_via(C_R1, "10.40.0.58", "via 10.40.0.70", timeout=60.0)
 
         # ---------------------------------------------------------------------
@@ -144,11 +144,6 @@ def main() -> None:
         emit("\n[SCENARIO 12 & 13.2] Controlled Service Migration + Stale DNS Cache")
         cap_mig = start_tcpdump(C_H1, "/tmp/s12_migration.pcap", "port 53 or tcp port 9100 or udp port 9200")
         time.sleep(0.8)
-
-        # Warm Resolver cache with primary dispatch.emergency.test -> 10.40.0.58
-        warm_pre = dexec(C_H1, "dig +short @10.40.0.4 dispatch.emergency.test").stdout.strip().replace("\n", " -> ")
-        emit(f"  Pre-migration Resolver answer: {warm_pre}")
-        assert "10.40.0.58" in warm_pre
 
         # Register baseline incidents + advance INC-MIG-1 to IN_PROGRESS
         rc_m1, dm1 = dexec_json(
@@ -182,6 +177,12 @@ def main() -> None:
         assert rc_lost == 3 and d_lost["outcome"] == "UNCERTAIN"
         emit("  Scenario 13.2 setup: INC-MIG-LOST-ACK committed on WebServer, TCP RST before App ACK -> client UNCERTAIN")
 
+        # Refresh Resolver cache RIGHT BEFORE migration so full 30s CNAME TTL is active during stale-cache test
+        dexec(C_H1, "/lab/dns/dns-ctl.sh flush >/dev/null")
+        warm_pre = dexec(C_H1, "dig +short @10.40.0.4 dispatch.emergency.test").stdout.strip().replace("\n", " -> ")
+        emit(f"  Pre-migration Resolver answer (fresh 30s TTL): {warm_pre}")
+        assert "10.40.0.58" in warm_pre
+
         # Execute controlled migration: stop WebServer -> checkpoint & transfer DB -> start HTTPclientB -> switch DNS
         dexec(C_WEB, "/lab/app/tcp-ctl.sh stop")
         transfer_db(C_WEB, C_H2)
@@ -189,12 +190,15 @@ def main() -> None:
         dexec(C_WEB, "/lab/dns/dns-ctl.sh switch-to-backup")
 
         # While old CNAME (30s TTL) is STILL cached in Resolver:
-        auth_now = dexec(C_H1, "dig +short @10.40.0.58 dispatch.emergency.test").stdout.strip().replace("\n", " -> ")
+        auth_now = dexec(C_H1, "dig +short @10.40.0.58 dispatch.emergency.test +norecurse").stdout.strip().replace("\n", " -> ")
+        child_auth = dexec(C_H1, "dig +short @10.40.0.36 backup.hospital-b.emergency.test +norecurse").stdout.strip().replace("\n", " -> ")
         resv_stale = dexec(C_H1, "dig +short @10.40.0.4 dispatch.emergency.test").stdout.strip().replace("\n", " -> ")
         emit(f"  Immediately after DNS switch:")
-        emit(f"    Authoritative (@10.40.0.58): {auth_now}")
+        emit(f"    Parent Auth (@10.40.0.58) : {auth_now}")
+        emit(f"    Child Auth  (@10.40.0.36) : {child_auth}")
         emit(f"    Resolver stale (@10.40.0.4): {resv_stale}")
-        assert "10.40.0.36" in auth_now and "10.40.0.58" in resv_stale
+        assert "backup.hospital-b.emergency.test." in auth_now
+        assert "10.40.0.36" in child_auth and "10.40.0.58" in resv_stale
 
         rc_stale, d_stale = dexec_json(
             C_H1,
@@ -338,7 +342,7 @@ def main() -> None:
                 "destination": "hospital-a.emergency.test",
                 "priority": "CRITICAL",
                 "instruction": "UDP alert to Hospital A across link failure",
-                "timeout": 1.8,
+                "timeout": 2.5,
                 "retries": 2,
             },
             {
@@ -347,7 +351,7 @@ def main() -> None:
                 "destination": "node.hospital-b.emergency.test",
                 "priority": "HIGH",
                 "instruction": "UDP alert to Hospital B unaffected by R1-R3 failure",
-                "timeout": 1.8,
+                "timeout": 2.5,
                 "retries": 2,
             },
         ]
@@ -361,9 +365,17 @@ def main() -> None:
             stderr=subprocess.PIPE,
             text=True,
         )
-        time.sleep(0.7)  # Allow attempt 1 to execute on Hospital A (ACK suppressed) & Hospital B to confirm
+        # Wait until Hospital A has processed attempt 1 (dropped ACK) before cutting R1-R3
+        for _ in range(20):
+            seen = dexec(
+                C_H1,
+                "sqlite3 /lab/app/state/udp_receiver.db \"SELECT execution_count FROM received_alerts WHERE alert_id='ALT-S13-3A';\"",
+            ).stdout.strip()
+            if seen == "1":
+                break
+            time.sleep(0.25)
         set_r1_r3_link(False)
-        emit("  Disabled R1-R3 while ALT-S13-3A is awaiting ACK...")
+        emit("  Confirmed ALT-S13-3A executed once (ACK dropped); disabled R1-R3 while awaiting retry ACK...")
 
         out_133, err_133 = p_133.communicate(timeout=20)
         d_133 = json.loads(out_133)

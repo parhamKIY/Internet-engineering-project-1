@@ -71,15 +71,18 @@ class TcpIncidentClient:
         infos = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_STREAM)
         return infos[0][4][0]
 
-    def open_connection(self) -> Tuple[socket.socket, str]:
-        ip = self.resolve_host()
-        log_client_event(self.log_path, "DNS_RESOLVED", host=self.host, resolved_ip=ip, port=self.port)
+    def connect_to_ip(self, ip: str) -> socket.socket:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(self.timeout)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.connect((ip, self.port))
         log_client_event(self.log_path, "CONNECT", host=self.host, resolved_ip=ip, port=self.port)
-        return sock, ip
+        return sock
+
+    def open_connection(self) -> Tuple[socket.socket, str]:
+        ip = self.resolve_host()
+        log_client_event(self.log_path, "DNS_RESOLVED", host=self.host, resolved_ip=ip, port=self.port)
+        return self.connect_to_ip(ip), ip
 
     def send_on_open_socket(self, sock: socket.socket, request: Dict[str, Any]) -> Dict[str, Any]:
         req_id = request.get("request_id")
@@ -117,7 +120,9 @@ class TcpIncidentClient:
         for attempt in range(1, self.retries + 1):
             sock: Optional[socket.socket] = None
             try:
-                sock, last_ip = self.open_connection()
+                last_ip = self.resolve_host()
+                log_client_event(self.log_path, "DNS_RESOLVED", host=self.host, resolved_ip=last_ip, port=self.port)
+                sock = self.connect_to_ip(last_ip)
                 log_client_event(
                     self.log_path,
                     "ATTEMPT_SEND",
