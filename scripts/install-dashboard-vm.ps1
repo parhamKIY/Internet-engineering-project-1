@@ -15,8 +15,18 @@ if (-not (Test-Path $dashDir)) {
 Write-Host "[Setup] Installing MedNet Ops dashboard on ${VmUser}@${VmIp}:/home/gns3/ie-p1-dashboard ..."
 
 # Build a clean POSIX tar stream in memory with LF endings for scripts and deploy in one SSH call
-$py = Get-Command python -ErrorAction SilentlyContinue
-if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
+# Find a real Python binary (skip Windows Store App Execution Alias stub under WindowsApps)
+$py = $null
+foreach ($name in @("python", "python3", "py")) {
+    $cand = Get-Command $name -ErrorAction SilentlyContinue
+    if ($cand -and ($cand.Source -notmatch '\\Microsoft\\WindowsApps\\')) {
+        & $cand.Source --version *> $null
+        if ($LASTEXITCODE -eq 0) {
+            $py = $cand
+            break
+        }
+    }
+}
 
 if ($py) {
     $pyCode = @'
