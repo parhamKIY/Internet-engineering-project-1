@@ -45,12 +45,20 @@ if (Test-Path $invPath) {
 }
 $vmx = First-Existing $vmxCandidates
 
-# 3. Resolve GNS3 VM IP (prefer explicit DefaultVmIp; else vmrun getGuestIPAddress; else gns3_controller.ini)
+# 3. Resolve GNS3 VM IP (prefer explicit DefaultVmIp; else vmrun getGuestIPAddress; else VMX MAC->ARP; else gns3_controller.ini)
 $vmIp = $DefaultVmIp
 if ((-not $vmIp) -and $vmrun -and $vmx) {
     $guestIp = (& $vmrun getGuestIPAddress $vmx 2>$null | Select-Object -First 1)
     if ($guestIp -match '^\d{1,3}(\.\d{1,3}){3}$') {
         $vmIp = $guestIp.Trim()
+    }
+}
+if ((-not $vmIp) -and $vmx -and (Test-Path $vmx)) {
+    $macLine = Get-Content $vmx | Select-String '^ethernet0\.generatedAddress\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if ($macLine) {
+        $macDash = ($macLine.Matches[0].Groups[1].Value.Trim() -replace ':', '-').ToUpper()
+        $neigh = Get-NetNeighbor -AddressFamily IPv4 | Where-Object { $_.LinkLayerAddress -eq $macDash -and $_.IPAddress -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
+        if ($neigh) { $vmIp = $neigh.IPAddress }
     }
 }
 $ctrlIni = Join-Path $env:APPDATA "GNS3\2.2\gns3_controller.ini"

@@ -47,8 +47,11 @@ foreach ($procId in $listeners) {
         $proc = Get-Process -Id $procId
         Write-Host "[1/4] Releasing TCP port 3080 held by $($proc.Name) (PID $procId)..."
         Stop-Process -Id $procId -Force
-        Start-Sleep -Milliseconds 500
     }
+}
+for ($i = 0; $i -lt 10; $i++) {
+    if (-not (Get-NetTCPConnection -LocalPort 3080 -State Listen)) { break }
+    Start-Sleep -Milliseconds 500
 }
 
 # 3. Remove stale PID lock files so 'Another GNS3 is running' never triggers

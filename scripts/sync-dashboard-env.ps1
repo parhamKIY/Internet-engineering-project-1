@@ -42,7 +42,7 @@ if ($gnsPass) { $envLines += "GNS3_PASS=$gnsPass" }
 if ($projId)  { $envLines += "GNS3_PROJECT=$projId" }
 
 $payload = ($envLines -join "`n") + "`n"
-$payload | ssh "${VmUser}@${VmIp}" "mkdir -p ~/.config && cat > ~/.config/ie-p1-dashboard.env && chmod 600 ~/.config/ie-p1-dashboard.env"
+$payload | ssh "${VmUser}@${VmIp}" "mkdir -p ~/.config && tr -d '\r' > ~/.config/ie-p1-dashboard.env && chmod 600 ~/.config/ie-p1-dashboard.env"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[Auth] Warning: Could not sync dashboard env to GNS3 VM."
     exit $LASTEXITCODE

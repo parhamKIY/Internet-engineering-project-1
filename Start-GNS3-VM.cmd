@@ -4,12 +4,13 @@ if exist "%~dp0lab-config.cmd" call "%~dp0lab-config.cmd"
 
 for /f "usebackq tokens=1,* delims==" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\find-env.ps1" -DefaultVmIp "%GNS3_VM_IP%" -DefaultVmUser "%GNS3_VM_USER%"`) do set "%%A=%%B"
 
-if "%GNS3_VM_IP%"=="" goto missing_ip
+if "%GNS3_VM_IP%"=="" goto boot_vm
 
 echo [VM] Checking GNS3 VM at %GNS3_VM_IP%...
 curl.exe --noproxy "*" -sf --max-time 2 "http://%GNS3_VM_IP%:80/v2/version" >nul 2>&1
 if %ERRORLEVEL%==0 goto vm_ready
 
+:boot_vm
 if "%VMRUN%"=="" goto missing_vmrun
 if "%VMX%"=="" goto missing_vmx
 
@@ -20,6 +21,20 @@ echo [VM] Starting GNS3 VM in headless mode...
 "%VMRUN%" -T ws start "%VMX%" nogui
 if not %ERRORLEVEL%==0 goto vm_fail
 
+if not "%GNS3_VM_IP%"=="" goto wait_api
+echo [VM] Detecting GNS3 VM guest IP address...
+set /a IP_TRIES=0
+:wait_ip_loop
+set /a IP_TRIES+=1
+for /f "usebackq delims=" %%I in (`"%VMRUN%" getGuestIPAddress "%VMX%" 2^>nul`) do (
+    echo %%I | findstr /R "^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$" >nul && set "GNS3_VM_IP=%%I"
+)
+if not "%GNS3_VM_IP%"=="" goto wait_api
+if %IP_TRIES% GEQ 45 goto missing_ip
+ping -n 3 127.0.0.1 >nul
+goto wait_ip_loop
+
+:wait_api
 echo [VM] Waiting for GNS3 VM API at http://%GNS3_VM_IP%:80 ...
 set /a TRIES=0
 :wait_loop
@@ -27,7 +42,7 @@ set /a TRIES+=1
 curl.exe --noproxy "*" -sf --max-time 2 "http://%GNS3_VM_IP%:80/v2/version" >nul 2>&1
 if %ERRORLEVEL%==0 goto vm_started
 if %TRIES% GEQ 45 goto vm_timeout
-timeout /t 2 /nobreak >nul
+ping -n 3 127.0.0.1 >nul
 goto wait_loop
 
 :vm_started
