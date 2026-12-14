@@ -21,10 +21,52 @@ def _read_lab_config() -> dict[str, str]:
     return vals
 
 
+def _auto_detect_vm_ip() -> str:
+    # 1. Try local GNS3 controller /v2/computes (without auth or with gns3_server.ini)
+    try:
+        import base64
+        import configparser
+        import json
+        import urllib.request
+
+        ini = pathlib.Path(os.environ.get("APPDATA", "")) / "GNS3" / "2.2" / "gns3_server.ini"
+        headers: dict[str, str] = {}
+        if ini.is_file():
+            cp = configparser.ConfigParser()
+            cp.read(ini, encoding="utf-8")
+            u = cp.get("Server", "user", fallback="")
+            p = cp.get("Server", "password", fallback="")
+            if u:
+                headers["Authorization"] = "Basic " + base64.b64encode(f"{u}:{p}".encode()).decode()
+        req = urllib.request.Request("http://127.0.0.1:3080/v2/computes", headers=headers)
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            for c in json.loads(resp.read().decode()):
+                h = (c.get("host") or "").strip()
+                if h and h not in ("127.0.0.1", "localhost"):
+                    return h
+    except Exception:
+        pass
+
+    # 2. Fallback to find-env.ps1 (uses vmrun getGuestIPAddress / gns3_controller.ini)
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "find-env.ps1")],
+            capture_output=True, text=True, timeout=8,
+        )
+        for line in res.stdout.splitlines():
+            if line.startswith("GNS3_VM_IP="):
+                ip = line.split("=", 1)[1].strip()
+                if ip:
+                    return ip
+    except Exception:
+        pass
+    return "192.168.86.128"
+
+
 def resolve_lab_env() -> tuple[str, str]:
     """Return (ssh_target, project_id) using lab-config.cmd + live Docker auto-discovery."""
     cfg = _read_lab_config()
-    vm_ip = os.environ.get("GNS3_VM_IP") or cfg.get("GNS3_VM_IP") or "192.168.86.128"
+    vm_ip = (os.environ.get("GNS3_VM_IP") or cfg.get("GNS3_VM_IP") or "").strip() or _auto_detect_vm_ip()
     vm_user = os.environ.get("GNS3_VM_USER") or cfg.get("GNS3_VM_USER") or "gns3"
     ssh_target = f"{vm_user}@{vm_ip}"
 

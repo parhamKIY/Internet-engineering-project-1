@@ -1,9 +1,10 @@
 param(
-    [string]$DefaultVmIp = "192.168.86.128",
+    [string]$DefaultVmIp = "",
     [string]$DefaultVmUser = "gns3"
 )
 
 $ErrorActionPreference = "SilentlyContinue"
+if (-not $DefaultVmUser) { $DefaultVmUser = "gns3" }
 
 function First-Existing($paths) {
     foreach ($p in $paths) {
@@ -12,8 +13,46 @@ function First-Existing($paths) {
     return ""
 }
 
-# 1. Resolve GNS3 VM IP (prefer lab-config value; fallback to gns3_controller.ini remote compute IP)
+# 1. Auto-detect vmrun.exe (VMware Workstation)
+$vmrunCmd = (Get-Command vmrun.exe -ErrorAction SilentlyContinue).Source
+$vmrun = First-Existing @(
+    "C:\software\vmware\vmrun.exe",
+    "C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe",
+    "C:\Program Files\VMware\VMware Workstation\vmrun.exe",
+    $vmrunCmd
+)
+
+# 2. Auto-detect GNS3 VM.vmx (local Documents, OneDrive Documents, and VMware inventory)
+$vmRoots = @(
+    (Join-Path $env:USERPROFILE "Documents\Virtual Machines"),
+    (Join-Path $env:USERPROFILE "OneDrive\Documents\Virtual Machines")
+)
+$vmxCandidates = @()
+foreach ($vr in $vmRoots) {
+    $vmxCandidates += (Join-Path $vr "GNS3 VM\GNS3 VM.vmx")
+    if (Test-Path $vr) {
+        $foundVmx = Get-ChildItem $vr -Filter "*GNS3*.vmx" -Recurse -Depth 2 | Select-Object -First 1
+        if ($foundVmx) { $vmxCandidates += $foundVmx.FullName }
+    }
+}
+$invPath = Join-Path $env:APPDATA "VMware\inventory.vmls"
+if (Test-Path $invPath) {
+    foreach ($line in Get-Content $invPath) {
+        if ($line -match '^\s*vmlist\d+\.config\s*=\s*"([^"]*GNS3[^"]*\.vmx)"') {
+            $vmxCandidates += $Matches[1]
+        }
+    }
+}
+$vmx = First-Existing $vmxCandidates
+
+# 3. Resolve GNS3 VM IP (prefer explicit DefaultVmIp; else vmrun getGuestIPAddress; else gns3_controller.ini)
 $vmIp = $DefaultVmIp
+if ((-not $vmIp) -and $vmrun -and $vmx) {
+    $guestIp = (& $vmrun getGuestIPAddress $vmx 2>$null | Select-Object -First 1)
+    if ($guestIp -match '^\d{1,3}(\.\d{1,3}){3}$') {
+        $vmIp = $guestIp.Trim()
+    }
+}
 $ctrlIni = Join-Path $env:APPDATA "GNS3\2.2\gns3_controller.ini"
 if ((-not $vmIp) -and (Test-Path $ctrlIni)) {
     try {
@@ -26,26 +65,6 @@ if ((-not $vmIp) -and (Test-Path $ctrlIni)) {
         }
     } catch {}
 }
-
-# 2. Auto-detect vmrun.exe (VMware Workstation)
-$vmrunCmd = (Get-Command vmrun.exe -ErrorAction SilentlyContinue).Source
-$vmrun = First-Existing @(
-    "C:\software\vmware\vmrun.exe",
-    "C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe",
-    "C:\Program Files\VMware\VMware Workstation\vmrun.exe",
-    $vmrunCmd
-)
-
-# 3. Auto-detect GNS3 VM.vmx
-$vmRoot = Join-Path $env:USERPROFILE "Documents\Virtual Machines"
-$vmxCandidates = @(
-    (Join-Path $vmRoot "GNS3 VM\GNS3 VM.vmx")
-)
-if (Test-Path $vmRoot) {
-    $foundVmx = Get-ChildItem $vmRoot -Filter "*GNS3*.vmx" -Recurse -Depth 2 | Select-Object -First 1
-    if ($foundVmx) { $vmxCandidates += $foundVmx.FullName }
-}
-$vmx = First-Existing $vmxCandidates
 
 # 4. Auto-detect gns3.exe
 $gns3Cmd = (Get-Command gns3.exe -ErrorAction SilentlyContinue).Source
