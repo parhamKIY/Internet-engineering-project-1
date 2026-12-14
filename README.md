@@ -109,9 +109,9 @@ python scripts/migrate_service.py to-primary --sync-back --flush-resolver
 | 16 | UDP Deduplication | ✅ Implemented & Verified | `received_alerts` SQLite table (`exec_count=1`, `ALERT_ID_CONFLICT`) |
 | 17 | Concurrent UDP Alerts | ✅ Implemented & Verified | `select()` event loop + strict IP/receiver ACK check (`scenario9_10_udp_concurrent_faults.pcap`) |
 | 18 | DNS Outage | ✅ Implemented & Verified | S14 (child outage) & S15 (parent outage vs warm/cold cache) |
-| 19 | Link Failure (`RIPv2`) | ✅ Implemented (`verify_phase4.py`) | S16 & S13.1/S13.3 (`R1–R3` `eth0` failover & convergence) |
-| 20 | Controlled Service Migration | ✅ Implemented (`migrate_service.py`) | `dispatch` CNAME switched to `backup.hospital-b.emergency.test` (S12.2) |
-| 21 | Post-Migration Data & Dedup | ✅ Implemented (`verify_phase4.py`) | SQLite state transferred; pre-migration incidents & `request_id`s preserved (S12.3) |
-| 22 | Combined Scenarios (13.1–13.3) | ✅ Implemented (`verify_phase4.py`) | S13.1 (drop+link cut), S13.2 (migration+stale DNS), S13.3 (UDP+link cut) |
+| 19 | Link Failure (`RIPv2`) | ✅ Implemented & Verified | S16 & S13.1/S13.3 (`R1–R3` `eth0` failover & convergence, `logs/phase4_migration_combined.log`) |
+| 20 | Controlled Service Migration | ✅ Implemented & Verified | `dispatch` CNAME switched to `backup.hospital-b.emergency.test` (`captures/scenario12_13_2_migration.pcap`) |
+| 21 | Post-Migration Data & Dedup | ✅ Implemented & Verified | SQLite state transferred; pre-migration incidents & `request_id`s preserved (S12.3 in `verify_phase4.py`) |
+| 22 | Combined Scenarios (13.1–13.3) | ✅ Implemented & Verified | S13.1 (`R1–R3` cut+retry), S13.2 (migration+stale DNS), S13.3 (UDP+link cut) (`scenario16_13_1_13_3_rip_failover.pcap`) |
 | 23 | Packet Analysis (Wireshark) | ✅ Documented (`WIRESHARK_ANALYSIS.md`) | All 13 Section 14 rows mapped to PCAPs & display filters |
 | 24 | Evaluator Controlled Faults | ✅ Implemented & Verified | `tcp-ctl.sh`, `udp-ctl.sh`, `dns-ctl.sh`, `*_fault_tester.py`, `tests/` |

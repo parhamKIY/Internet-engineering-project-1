@@ -1,0 +1,65 @@
+===================================================================
+PHASE 4 — MIGRATION, RIPv2 FAILOVER & COMBINED SCENARIOS VERIFICATION
+===================================================================
+
+[SCENARIO 12 & 13.2] Controlled Service Migration + Stale DNS Cache
+  Registered INC-MIG-1 (IN_PROGRESS) and INC-MIG-2 (RECEIVED) on WebServer
+  Scenario 13.2 setup: INC-MIG-LOST-ACK committed on WebServer, TCP RST before App ACK -> client UNCERTAIN
+  Pre-migration Resolver answer (fresh 30s TTL): center.emergency.test. -> 10.40.0.58
+  Immediately after DNS switch:
+    Parent Auth (@10.40.0.58) : backup.hospital-b.emergency.test.
+    Child Auth  (@10.40.0.36) : 10.40.0.36
+    Resolver stale (@10.40.0.4): center.emergency.test. -> 10.40.0.58
+  Client retry during stale cache -> resolved 10.40.0.58 -> UNCERTAIN (ConnectionRefusedError: [Errno 111] Connection refused)
+  Waiting 32s for 30s dispatch.emergency.test CNAME TTL to expire...
+    Resolver after TTL expiry (@10.40.0.4): backup.hospital-b.emergency.test. -> 10.40.0.36
+  Post-TTL retry of req-mig-lost -> ip=10.40.0.36 server=HTTPclientB duplicate=True
+  Section 12.3 checks PASSED (pre-migration data, new submit, status update, old req replay, UDP from backup).
+  Saved capture -> C:\Tina\projects\Mohandesi Internet\Internet-engineering-project-1\captures\scenario12_13_2_migration.pcap (15948 bytes)
+    11:29:17.735129 IP 10.40.0.4.44014 > 10.40.0.58.53: 43801% [1au] A? dispatch.emergency.test. (52)
+    11:29:17.736519 IP 10.40.0.58.53 > 10.40.0.4.44014: 43801*- 2/1/2 CNAME center.emergency.test., A 10.40.0.58 (123)
+    11:29:17.736699 IP 10.40.0.4.14769 > 10.40.0.58.53: 13843% [1au] A? center.emergency.test. (50)
+    11:29:17.737970 IP 10.40.0.58.53 > 10.40.0.4.14769: 13843*- 1/1/2 A 10.40.0.58 (100)
+    11:29:17.738441 IP 10.40.0.4.33318 > 10.40.0.58.9100: Flags [S], seq 3424969725, win 64240, options [mss 1460,sackOK,TS val 513186465 ecr 0,nop,wscale 11], length 0
+    11:29:17.739181 IP 10.40.0.58.9100 > 10.40.0.4.33318: Flags [S.], seq 813807768, ack 3424969726, win 65160, options [mss 1460,sackOK,TS val 3839312172 ecr 513186465,nop,wscale 11], length 0
+    11:29:17.739214 IP 10.40.0.4.33318 > 10.40.0.58.9100: Flags [.], ack 1, win 32, options [nop,nop,TS val 513186466 ecr 3839312172], length 0
+    11:29:17.739525 IP 10.40.0.4.33318 > 10.40.0.58.9100: Flags [P.], seq 1:193, ack 1, win 32, options [nop,nop,TS val 513186466 ecr 3839312172], length 192
+    11:29:17.739982 IP 10.40.0.58.9100 > 10.40.0.4.33318: Flags [.], ack 193, win 32, options [nop,nop,TS val 3839312173 ecr 513186466], length 0
+    11:29:17.741841 IP 10.40.0.58.9100 > 10.40.0.4.33318: Flags [P.], seq 1:477, ack 193, win 32, options [nop,nop,TS val 3839312174 ecr 513186466], length 476
+    11:29:17.741870 IP 10.40.0.4.33318 > 10.40.0.58.9100: Flags [.], ack 477, win 32, options [nop,nop,TS val 513186469 ecr 3839312174], length 0
+    11:29:17.742111 IP 10.40.0.4.33318 > 10.40.0.58.9100: Flags [F.], seq 193, ack 477, win 32, options [nop,nop,TS val 513186469 ecr 3839312174], length 0
+
+[SCENARIO 16 & 13.1] TCP Commit Without ACK + R1-R3 Link Failure + RIPv2 Convergence
+  Baseline R1 route to Command Center: 10.40.0.58 via 10.40.0.70 dev eth0 src 10.40.0.69 uid 0 
+    cache
+  Disabled direct R1-R3 link (R1:eth0 & R3:eth0 DOWN).
+  Pre-convergence attempt -> UNCERTAIN (OSError: [Errno 101] Network is unreachable)
+  RIPv2 converged! R1->CC: 10.40.0.58 via 10.40.0.66 dev eth1 src 10.40.0.65 uid 0 
+    cache | R3->HospA: 10.40.0.4 via 10.40.0.73 dev eth1 src 10.40.0.74 uid 0 
+    cache
+  Post-convergence retry (via R1-R2-R3) -> CONFIRMED duplicate=True
+  Restored R1-R3 link -> direct path preferred again: 10.40.0.58 via 10.40.0.70 dev eth0 src 10.40.0.69 uid 0 
+    cache
+
+[SCENARIO 13.3] Concurrent UDP + Dropped First ACK + R1-R3 Link Failure
+  Confirmed ALT-S13-3A executed once (ACK dropped); disabled R1-R3 while awaiting retry ACK...
+  Batch result: ALT-S13-3B=CONFIRMED (1 attempt), ALT-S13-3A=UNCONFIRMED (bounded 2 attempts)
+  Controlled restart of ALT-S13-3A via R1-R2-R3 -> CONFIRMED duplicate=True (DB exec|dups=1|1)
+  Saved capture -> C:\Tina\projects\Mohandesi Internet\Internet-engineering-project-1\captures\scenario16_13_1_13_3_rip_failover.pcap (5192 bytes)
+    11:30:02.136088 IP 10.40.0.73.520 > 224.0.0.9.520: RIPv2, Request, length: 24
+    11:30:02.136838 IP 10.40.0.74.520 > 10.40.0.73.520: RIPv2, Response, length: 104
+    11:30:02.722394 IP 10.40.0.73.520 > 224.0.0.9.520: RIPv2, Response, length: 24
+    11:30:02.974745 IP 10.40.0.74.520 > 224.0.0.9.520: RIPv2, Response, length: 64
+    11:30:06.367177 IP 10.40.0.73.520 > 224.0.0.9.520: RIPv2, Response, length: 104
+    11:30:08.562441 IP 10.40.0.4.40532 > 10.40.0.58.9100: Flags [S], seq 1742771987, win 64240, options [mss 1460,sackOK,TS val 3087896144 ecr 0,nop,wscale 11], length 0
+    11:30:08.562853 IP 10.40.0.58.9100 > 10.40.0.4.40532: Flags [S.], seq 2412428251, ack 1742771988, win 65160, options [mss 1460,sackOK,TS val 2130402301 ecr 3087896144,nop,wscale 11], length 0
+    11:30:08.563251 IP 10.40.0.4.40532 > 10.40.0.58.9100: Flags [.], ack 1, win 32, options [nop,nop,TS val 3087896145 ecr 2130402301], length 0
+    11:30:08.563670 IP 10.40.0.4.40532 > 10.40.0.58.9100: Flags [P.], seq 1:195, ack 1, win 32, options [nop,nop,TS val 3087896145 ecr 2130402301], length 194
+    11:30:08.564138 IP 10.40.0.58.9100 > 10.40.0.4.40532: Flags [.], ack 195, win 32, options [nop,nop,TS val 2130402303 ecr 3087896145], length 0
+    11:30:08.564588 IP 10.40.0.58.9100 > 10.40.0.4.40532: Flags [P.], seq 1:478, ack 195, win 32, options [nop,nop,TS val 2130402303 ecr 3087896145], length 477
+    11:30:08.565062 IP 10.40.0.4.40532 > 10.40.0.58.9100: Flags [.], ack 478, win 32, options [nop,nop,TS val 3087896147 ecr 2130402303], length 0
+
+[BONUS 17.3] UDP Receiver Restart Persistence (udp_receiver.db)
+  After UDP Receiver restart -> replay ALT-S13-3A returned duplicate=True without re-execution!
+
+ALL PHASE 4 SCENARIOS (12, 13.1, 13.2, 13.3, 16 + BONUS 17.3) PASSED!
