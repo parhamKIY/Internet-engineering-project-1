@@ -1,0 +1,15 @@
+$TTL 90
+@       IN  SOA ns1.hospital-b.emergency.test. admin.hospital-b.emergency.test. (
+                    2026121101  ; Serial
+                    300         ; Refresh
+                    60          ; Retry
+                    1200        ; Expire
+                    30 )        ; Negative Cache TTL (30s)
+
+; Child Authoritative Name Server
+@       90  IN  NS      ns1.hospital-b.emergency.test.
+ns1     90  IN  A       10.40.0.36
+
+; Hospital B Logical Host & Backup Service Endpoints
+node    90  IN  A       10.40.0.36
+backup  90  IN  A       10.40.0.36

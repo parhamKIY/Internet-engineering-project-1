@@ -1,0 +1,138 @@
+===================================================================
+PHASE 2 — TCP INCIDENT MANAGEMENT SYSTEM LIVE VERIFICATION
+===================================================================
+
+[SCENARIO 1] Normal Operations, State Machine & Invalid Rejections
+  Hospital A SUBMIT INC-101 (via dispatch.emergency.test -> 10.40.0.58): CONFIRMED (RECEIVED)
+  Hospital A SUBMIT INC-102 (via CNAME chain reports.emergency.test -> 10.40.0.58): CONFIRMED
+  Hospital B SUBMIT INC-201 (via dispatch.emergency.test -> 10.40.0.58): CONFIRMED
+  Admin UPDATE INC-101: RECEIVED -> IN_PROGRESS -> RESOLVED : CONFIRMED
+  Invalid transitions (skip & rollback): rejected with DEFINITE_ERROR (attempts=1, no auto-retry)
+  INVALID_SUITE ip=10.40.0.58
+    missing_fields     -> type=ERROR code=INVALID_FIELDS msg=Field 'origin' must be a non-empty string
+    invalid_priority   -> type=ERROR code=INVALID_FIELDS msg=Invalid priority 'ULTRA'; allowed: ['CRITICAL', 'HIGH', 'LOW', 'MEDIUM']
+    invalid_id_chars   -> type=ERROR code=INVALID_ID msg=Field 'incident_id' contains invalid characters or format: 'bad id !!'
+    unknown_type       -> type=ERROR code=UNKNOWN_TYPE msg=Unsupported message type: 'DELETE_ALL'
+    nonexistent_get    -> type=ERROR code=NOT_FOUND msg=Incident 'INC-NO-SUCH-999' not found
+  Verified INC-102 remained RECEIVED and INC-101 remained RESOLVED (no state corruption).
+
+[SCENARIO 2] Concurrent Clients + Partial TCP Frame + Incomplete EOF
+  Hospital B submitted INC-S2-B1 & INC-S2-B2 while Hospital A held partial frame -> BOTH CONFIRMED immediately!
+  Hospital A: PARTIAL_SENT ip=10.40.0.58 bytes=117/234 holding=4.0s inc=INC-S2-A
+  Hospital A: PARTIAL_COMPLETE_RESP {"type": "ACK", "request_id": "req-s2-a", "operation": "SUBMIT", "duplicate": false, "message": "Incident INC-S2-A registered with status RECEIVED", "data": {"incident": {"incident_id": "INC-S2-A", "origin": "hospital-a", "category": "PARTIAL_TEST", "priority": "HIGH", "description": "Sent in fragmented chunks while another hospital submits concurrently", "status": "RECEIVED", "note": "", "created_at": "2026-12-11T09:39:57.357Z", "updated_at": "2026-12-11T09:39:57.357Z"}}, "server_host": "WebServer", "timestamp": "2026-12-11T09:39:57.357Z"}
+  INCOMPLETE_EOF_SENT ip=10.40.0.58 sent=106/212 inc=INC-S2-GHOST -> GET_STATUS returned NOT_FOUND (partial frame safely discarded).
+
+[SCENARIO 3] Coalesced, Split-Boundary, Invalid-Between-Valid & Oversize Frame
+  COALESCED_TEST ip=10.40.0.58 single_tcp_connection=True
+    coalesced_1          -> type=ACK detail=SUBMIT msg=Incident INC-S3-1 registered with status RECEIVED
+    coalesced_2          -> type=ACK detail=SUBMIT msg=Incident INC-S3-2 registered with status RECEIVED
+    boundary_full_3      -> type=ACK detail=SUBMIT msg=Incident INC-S3-3 registered with status RECEIVED
+    boundary_split_4     -> type=ACK detail=SUBMIT msg=Incident INC-S3-4 registered with status RECEIVED
+    valid_before_bad_5   -> type=ACK detail=GET_STATUS msg=Incident INC-S3-1 status is RECEIVED
+    bad_json_framed      -> type=ERROR detail=INVALID_JSON msg=Malformed JSON: Expecting property name enclosed in double quotes
+    bad_type_framed      -> type=ERROR detail=UNKNOWN_TYPE msg=Unsupported message type: 'DROP_TABLE'
+    valid_after_bad_6    -> type=ACK detail=GET_STATUS msg=Incident INC-S3-4 status is RECEIVED
+  OVERSIZE_RESP ip=10.40.0.58 declared=1052672 resp={"type": "ERROR", "request_id": null, "error_code": "FRAME_TOO_LARGE", "message": "Frame length 1052672 exceeds limit 1048576 bytes", "server_host": "WebServer", "timestamp": "2026-12-11T09:40:01.750Z"}
+  OVERSIZE_CLOSED=True
+  Server healthy after oversize frame; total incidents=10
+  Saved capture -> C:\university\term7\internet engineering\projects\second-project\captures\scenario2_3_tcp_framing.pcap (3629 bytes)
+    09:36:07.214599 IP 10.40.0.4.50150 > 10.40.0.58.9100: Flags [S], seq 59497842, win 64240, options [mss 1460,sackOK,TS val 817932541 ecr 0,nop,wscale 9], length 0
+    09:36:07.214696 IP 10.40.0.58.9100 > 10.40.0.4.50150: Flags [S.], seq 3496335279, ack 59497843, win 65160, options [mss 1460,sackOK,TS val 183273663 ecr 817932541,nop,wscale 9], length 0
+    09:36:07.239917 IP 10.40.0.4.50150 > 10.40.0.58.9100: Flags [.], ack 1, win 126, options [nop,nop,TS val 817932571 ecr 183273663], length 0
+    09:36:07.240183 IP 10.40.0.4.50150 > 10.40.0.58.9100: Flags [P.], seq 1:3, ack 1, win 126, options [nop,nop,TS val 817932572 ecr 183273663], length 2
+    09:36:07.240235 IP 10.40.0.58.9100 > 10.40.0.4.50150: Flags [.], ack 3, win 128, options [nop,nop,TS val 183273689 ecr 817932572], length 0
+    09:36:07.292319 IP 10.40.0.4.50150 > 10.40.0.58.9100: Flags [P.], seq 3:118, ack 1, win 126, options [nop,nop,TS val 817932622 ecr 183273689], length 115
+    09:36:07.292443 IP 10.40.0.58.9100 > 10.40.0.4.50150: Flags [.], ack 118, win 128, options [nop,nop,TS val 183273741 ecr 817932622], length 0
+    09:36:08.341378 IP 10.40.0.36.57482 > 10.40.0.58.9100: Flags [S], seq 3669041664, win 64240, options [mss 1460,sackOK,TS val 2333774909 ecr 0,nop,wscale 9], length 0
+    09:36:08.341512 IP 10.40.0.58.9100 > 10.40.0.36.57482: Flags [S.], seq 3020498677, ack 3669041665, win 65160, options [mss 1460,sackOK,TS val 3073165198 ecr 2333774909,nop,wscale 9], length 0
+    09:36:08.357460 IP 10.40.0.36.57482 > 10.40.0.58.9100: Flags [.], ack 1, win 126, options [nop,nop,TS val 2333774925 ecr 3073165198], length 0
+    09:36:08.363537 IP 10.40.0.36.57482 > 10.40.0.58.9100: Flags [P.], seq 1:204, ack 1, win 126, options [nop,nop,TS val 2333774930 ecr 3073165198], length 203
+    09:36:08.363643 IP 10.40.0.58.9100 > 10.40.0.36.57482: Flags [.], ack 204, win 127, options [nop,nop,TS val 3073165220 ecr 2333774930], length 0
+
+[SCENARIO 4] Committed Without App ACK (TCP RST) -> Reconnect & Idempotent Retry
+  Part A (retries=1, drop-before-ack): outcome=UNCERTAIN err=ConnectionResetError: [Errno 104] Connection reset by peer
+  Part A manual follow-up (same req-s4-unc): CONFIRMED duplicate=True
+  Part B (auto-retry): CONFIRMED on attempt=2 duplicate=True (exactly 1 row in SQLite)
+  Saved capture -> C:\university\term7\internet engineering\projects\second-project\captures\scenario4_tcp_retry_ack.pcap (4496 bytes)
+    09:40:09.292284 IP 10.40.0.4.43666 > 10.40.0.58.9100: Flags [S], seq 393344265, win 64240, options [mss 1460,sackOK,TS val 3990133430 ecr 0,nop,wscale 9], length 0
+    09:40:09.292331 IP 10.40.0.58.9100 > 10.40.0.4.43666: Flags [S.], seq 3782685963, ack 393344266, win 65160, options [mss 1460,sackOK,TS val 2717025621 ecr 3990133430,nop,wscale 9], length 0
+    09:40:09.296287 IP 10.40.0.4.43666 > 10.40.0.58.9100: Flags [.], ack 1, win 126, options [nop,nop,TS val 3990133434 ecr 2717025621], length 0
+    09:40:09.298048 IP 10.40.0.4.43666 > 10.40.0.58.9100: Flags [P.], seq 1:196, ack 1, win 126, options [nop,nop,TS val 3990133435 ecr 2717025621], length 195
+    09:40:09.298100 IP 10.40.0.58.9100 > 10.40.0.4.43666: Flags [.], ack 196, win 127, options [nop,nop,TS val 2717025627 ecr 3990133435], length 0
+    09:40:09.301525 IP 10.40.0.58.9100 > 10.40.0.4.43666: Flags [R.], seq 1, ack 196, win 127, options [nop,nop,TS val 2717025630 ecr 3990133435], length 0
+    09:40:10.281171 IP 10.40.0.4.57436 > 10.40.0.58.9100: Flags [S], seq 3353205665, win 64240, options [mss 1460,sackOK,TS val 166400927 ecr 0,nop,wscale 9], length 0
+    09:40:10.281218 IP 10.40.0.58.9100 > 10.40.0.4.57436: Flags [S.], seq 3638308948, ack 3353205666, win 65160, options [mss 1460,sackOK,TS val 79639940 ecr 166400927,nop,wscale 9], length 0
+    09:40:10.283610 IP 10.40.0.4.57436 > 10.40.0.58.9100: Flags [.], ack 1, win 126, options [nop,nop,TS val 166400930 ecr 79639940], length 0
+    09:40:10.285757 IP 10.40.0.4.57436 > 10.40.0.58.9100: Flags [P.], seq 1:196, ack 1, win 126, options [nop,nop,TS val 166400932 ecr 79639940], length 195
+    09:40:10.285809 IP 10.40.0.58.9100 > 10.40.0.4.57436: Flags [.], ack 196, win 127, options [nop,nop,TS val 79639945 ecr 166400932], length 0
+    09:40:10.287775 IP 10.40.0.58.9100 > 10.40.0.4.57436: Flags [P.], seq 1:480, ack 196, win 127, options [nop,nop,TS val 79639947 ecr 166400932], length 479
+
+[SCENARIO 5] Duplicate Request, Request-ID Conflict, Duplicate Incident-ID & Concurrent UPDATE
+  5a) Exact duplicate SUBMIT -> CONFIRMED duplicate=True (no extra row)
+  5b) Same request_id with different payload -> DEFINITE_ERROR (REQUEST_ID_CONFLICT, attempts=1)
+  5c) Existing incident_id with new request_id -> DEFINITE_ERROR (DUPLICATE_INCIDENT_ID)
+  5d) thread_1: type=ACK duplicate=False msg=Incident INC-S4-AUTO transitioned RECEIVED -> IN_PROGRESS
+  5d)   thread_2: type=ACK duplicate=True msg=Incident INC-S4-AUTO transitioned RECEIVED -> IN_PROGRESS
+  5d) CONCURRENT_DUP_OK=True
+  5e) Replayed old UPDATE(IN_PROGRESS) after RESOLVED -> returned stored ACK (duplicate=True) & live status stayed RESOLVED!
+
+[SCENARIO 6] Server Persistence Across Graceful Restart & Abrupt SIGKILL
+  6a) Graceful restart: 12 incidents preserved; replay of req-s4-auto returned duplicate=True
+  6b) TCP Incident Server KILLED abruptly with SIGKILL (pid=1143) for Scenario 6 crash test.
+  6b) Post-SIGKILL recovery: INC-S6-KILL intact & replay of req-s6-kill returned duplicate=True!
+
+[SCENARIO 15] Parent DNS Outage: Established TCP vs Warm Cache vs Cold Cache
+  Stopped Parent BIND9 on WebServer while TCP session is open.
+  (a) Established TCP: PRE_PAUSE_OK ip=10.40.0.58 count=13 server=WebServer
+  (a) Established TCP: POST_PAUSE_SAME_TCP_OK type=ACK op=SUBMIT msg=Incident INC-S15 registered with status RECEIVED
+  (b) New TCP with WARM DNS cache (Parent DNS down): CONFIRMED (ip=10.40.0.58)
+  (c) New TCP with COLD DNS cache (Parent DNS down): UNCERTAIN (DNS resolution failed for dispatch.emergency.test: [Errno -3] Temporary failure in name resolution)
+  (d) After Parent DNS restarted (auto-recovery): New TCP connection CONFIRMED!
+
+[SCENARIO 17] TCP Service Down While Network (IP) & DNS Remain Healthy
+  (a) DNS resolution (dispatch.emergency.test): OK -> center.emergency.test. -> 10.40.0.58
+  (b) L3 IP reachability (ping 10.40.0.58)    : OK (0% packet loss)
+  (c) L7 TCP service (:9100 stopped)          : UNCERTAIN (ConnectionRefusedError: [Errno 111] Connection refused)
+  (d) TCP service restarted -> LIST CONFIRMED (total persisted incidents=14)
+
+=== Final SQLite State on WebServer ===
+=== incidents ===
+incident_id  origin      category         priority  status    updated_at              
+-----------  ----------  ---------------  --------  --------  ------------------------
+INC-101      hospital-a  CARDIAC          CRITICAL  RESOLVED  2026-12-11T09:39:46.838Z
+INC-102      hospital-a  POWER_OUTAGE     HIGH      RECEIVED  2026-12-11T09:39:42.617Z
+INC-201      hospital-b  TRAUMA           HIGH      RECEIVED  2026-12-11T09:39:43.756Z
+INC-S2-B1    hospital-b  SUPPLY           MEDIUM    RECEIVED  2026-12-11T09:39:54.325Z
+INC-S2-B2    hospital-b  SUPPLY           HIGH      RECEIVED  2026-12-11T09:39:55.356Z
+INC-S2-A     hospital-a  PARTIAL_TEST     HIGH      RECEIVED  2026-12-11T09:39:57.357Z
+INC-S3-1     hospital-a  COALESCED        MEDIUM    RECEIVED  2026-12-11T09:40:00.483Z
+INC-S3-2     hospital-a  COALESCED        HIGH      RECEIVED  2026-12-11T09:40:00.487Z
+INC-S3-3     hospital-a  BOUNDARY         LOW       RECEIVED  2026-12-11T09:40:00.495Z
+INC-S3-4     hospital-a  BOUNDARY         CRITICAL  RECEIVED  2026-12-11T09:40:00.702Z
+INC-S4-UNC   hospital-a  FIRE             CRITICAL  RECEIVED  2026-12-11T09:40:09.298Z
+INC-S4-AUTO  hospital-a  CARDIAC          CRITICAL  RESOLVED  2026-12-11T09:40:28.057Z
+INC-S6-KILL  hospital-b  TRAUMA           CRITICAL  RECEIVED  2026-12-11T09:40:37.094Z
+INC-S15      HTTPclient  DNS_OUTAGE_TEST  MEDIUM    RECEIVED  2026-12-11T09:40:49.543Z
+=== processed_requests ===
+request_id      operation  hash          created_at              
+--------------  ---------  ------------  ------------------------
+req-s1-101      SUBMIT     64eff946f794  2026-12-11T09:39:41.587Z
+req-s1-102      SUBMIT     33f56c16c109  2026-12-11T09:39:42.617Z
+req-s1-201      SUBMIT     fa31743eae5f  2026-12-11T09:39:43.756Z
+req-s1-u1       UPDATE     ec8fdc849a37  2026-12-11T09:39:45.874Z
+req-s1-u2       UPDATE     8635561be4cc  2026-12-11T09:39:46.838Z
+req-s2-b1       SUBMIT     d4595e3c53f1  2026-12-11T09:39:54.325Z
+req-s2-b2       SUBMIT     e85ea65b555a  2026-12-11T09:39:55.356Z
+req-s2-a        SUBMIT     3ea4617d9481  2026-12-11T09:39:57.357Z
+req-INC-S3-1    SUBMIT     1f49cccb04b5  2026-12-11T09:40:00.483Z
+req-INC-S3-2    SUBMIT     ad69003f6dbe  2026-12-11T09:40:00.487Z
+req-INC-S3-3    SUBMIT     328254765c84  2026-12-11T09:40:00.495Z
+req-INC-S3-4    SUBMIT     8de62e27330b  2026-12-11T09:40:00.702Z
+req-s4-unc      SUBMIT     4b58762690d5  2026-12-11T09:40:09.298Z
+req-s4-auto     SUBMIT     92d4049b95c0  2026-12-11T09:40:13.239Z
+req-s5-race     UPDATE     d59258b7f93f  2026-12-11T09:40:26.513Z
+req-s5-resolve  UPDATE     9c9ddeed9b22  2026-12-11T09:40:28.057Z
+req-s6-kill     SUBMIT     77ef4f0726f1  2026-12-11T09:40:37.094Z
+req-s15         SUBMIT     c830f21f1cc7  2026-12-11T09:40:49.543Z
+
+ALL PHASE 2 TCP SCENARIOS (1, 2, 3, 4, 5, 6, 15, 17) PASSED!

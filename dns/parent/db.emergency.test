@@ -1,0 +1,28 @@
+$TTL 90
+@       IN  SOA ns1.emergency.test. admin.emergency.test. (
+                    2026121101  ; Serial
+                    300         ; Refresh
+                    60          ; Retry
+                    1200        ; Expire
+                    30 )        ; Negative Cache TTL (30s for Section 5.7 testing)
+
+; Parent Authoritative Name Server
+@               90  IN  NS      ns1.emergency.test.
+ns1             90  IN  A       10.40.0.58
+
+; Core Hosts (A records with 90s TTL)
+center          90  IN  A       10.40.0.58
+hospital-a      90  IN  A       10.40.0.4
+
+; Service CNAME Chain (30s TTL for independent TTL & migration tests)
+dispatch        30  IN  CNAME   center.emergency.test.
+reports         30  IN  CNAME   dispatch.emergency.test.
+
+; Real Delegation for Hospital B Subdomain + Glue Record
+hospital-b      90  IN  NS      ns1.hospital-b.emergency.test.
+ns1.hospital-b  90  IN  A       10.40.0.36
+
+; Independent Test Records for Section 5.6 (TTL CNAME=30s vs A=90s)
+ttl-target      90  IN  A       10.40.0.58
+ttl-alt         90  IN  A       10.40.0.4
+ttl-alias       30  IN  CNAME   ttl-target.emergency.test.

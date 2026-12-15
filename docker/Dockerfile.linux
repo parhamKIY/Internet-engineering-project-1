@@ -1,0 +1,25 @@
+FROM monet-ie-linux:1
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        bind9 \
+        bind9-utils \
+        unbound \
+        sqlite3 \
+        procps && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /run/named /var/cache/bind /var/lib/unbound /var/log/bind && \
+    chown -R bind:bind /run/named /var/cache/bind /var/log/bind && \
+    chown -R unbound:unbound /var/lib/unbound
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        bind9-dnsutils \
+        netcat-openbsd \
+        openssh-client && \
+    rm -rf /var/lib/apt/lists/*
+
+VOLUME ["/lab"]
+CMD ["/bin/bash"]
