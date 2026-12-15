@@ -1,6 +1,7 @@
 """Build a clean, living Persian RTL Word walkthrough (IE_P2_Walkthrough_FA.docx) for Project 2."""
 
 import pathlib
+import textwrap
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -47,19 +48,44 @@ def set_run_font(run, font_name=FONT_FA, size_pt=10.5, bold=False, color=COLOR_D
         rFonts.set(qn(f"w:{attr}"), font_name)
     for existing in rPr.findall(qn("w:rtl")):
         rPr.remove(existing)
-    if rtl:
-        rPr.append(OxmlElement("w:rtl"))
+    rtl_el = OxmlElement("w:rtl")
+    rtl_el.set(qn("w:val"), "1" if rtl else "0")
+    rPr.append(rtl_el)
 
 
-def set_para_rtl(para, rtl=True):
+def set_para_rtl(para, rtl=True, center=False):
     pPr = para._p.get_or_add_pPr()
     for existing in pPr.findall(qn("w:bidi")):
         pPr.remove(existing)
-    if rtl:
-        pPr.append(OxmlElement("w:bidi"))
+    bidi_el = OxmlElement("w:bidi")
+    bidi_el.set(qn("w:val"), "1" if rtl else "0")
+    pPr.append(bidi_el)
+    if center:
+        para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    elif rtl:
         para.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     else:
         para.alignment = WD_ALIGN_PARAGRAPH.LEFT
+
+
+def wrap_code_lines(code_text, max_width=94):
+    """Wrap overly long code/log lines cleanly on whitespace so Word never splits tokens mid-word."""
+    out = []
+    for raw_line in code_text.strip().splitlines():
+        if len(raw_line) <= max_width:
+            out.append(raw_line)
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        sub_indent = " " * min(indent + 4, 12)
+        wrapped = textwrap.wrap(
+            raw_line,
+            width=max_width,
+            subsequent_indent=sub_indent,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+        out.extend(wrapped if wrapped else [raw_line])
+    return "\n".join(out)
 
 
 def set_para_shading_and_border(para, fill_hex, border_side="right", border_hex=HEX_PRIMARY, border_sz="18"):
@@ -205,7 +231,7 @@ def add_callout(doc, title, items, kind="why"):
         set_run_font(rd, FONT_FA, 9.6, color=COLOR_DARK, rtl=True)
 
 
-def add_code_block(doc, title, code_text):
+def add_code_block(doc, title, code_text, font_pt=7.8, max_width=94):
     if title:
         pt = doc.add_paragraph()
         set_para_rtl(pt, True)
@@ -219,19 +245,38 @@ def add_code_block(doc, title, code_text):
     set_para_rtl(p, False)
     p.paragraph_format.space_before = Pt(1)
     p.paragraph_format.space_after = Pt(6)
-    p.paragraph_format.left_indent = Cm(0.25)
-    p.paragraph_format.right_indent = Cm(0.25)
-    p.paragraph_format.line_spacing = 1.12
+    p.paragraph_format.left_indent = Cm(0.2)
+    p.paragraph_format.right_indent = Cm(0.2)
+    p.paragraph_format.line_spacing = 1.15
     set_para_shading_and_border(p, HEX_CODE_BG, "left", HEX_CODE_BORDER, "14")
-    r = p.add_run(code_text.strip())
-    set_run_font(r, FONT_CODE, 8.6, color=COLOR_DARK, rtl=False)
+    r = p.add_run(wrap_code_lines(code_text, max_width=max_width))
+    set_run_font(r, FONT_CODE, font_pt, color=COLOR_DARK, rtl=False)
 
 
 def add_table(doc, headers, rows, col_widths_cm=None, ltr_cols=None):
     ltr_cols = set(ltr_cols or ())
     table = doc.add_table(rows=1 + len(rows), cols=len(headers))
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.autofit = False
     set_table_rtl(table)
+
+    if col_widths_cm:
+        total_dxa = int(round(sum(col_widths_cm) * 567))
+        tblPr = table._tbl.tblPr
+        for tag in ("w:tblW", "w:tblLayout"):
+            old = tblPr.find(qn(tag))
+            if old is not None:
+                tblPr.remove(old)
+        tblPr.append(parse_xml(f'<w:tblW {nsdecls("w")} w:w="{total_dxa}" w:type="dxa"/>'))
+        tblPr.append(parse_xml(f'<w:tblLayout {nsdecls("w")} w:type="fixed"/>'))
+        tblGrid = table._tbl.find(qn("w:tblGrid"))
+        if tblGrid is not None:
+            for gc in list(tblGrid):
+                tblGrid.remove(gc)
+            for w in col_widths_cm:
+                gc = OxmlElement("w:gridCol")
+                gc.set(qn("w:w"), str(int(round(w * 567))))
+                tblGrid.append(gc)
 
     hdr_cells = table.rows[0].cells
     for i, htext in enumerate(headers):
@@ -258,7 +303,7 @@ def add_table(doc, headers, rows, col_widths_cm=None, ltr_cols=None):
             set_run_font(
                 r,
                 FONT_CODE if is_ltr else FONT_FA,
-                8.5 if is_ltr else 9.2,
+                7.9 if is_ltr else 9.2,
                 color=COLOR_DARK,
                 rtl=not is_ltr,
             )
@@ -266,9 +311,15 @@ def add_table(doc, headers, rows, col_widths_cm=None, ltr_cols=None):
     if col_widths_cm:
         for row in table.rows:
             for i, w in enumerate(col_widths_cm):
-                row.cells[i].width = Cm(w)
+                w_dxa = int(round(w * 567))
+                tcPr = row.cells[i]._tc.get_or_add_tcPr()
+                old_tcW = tcPr.find(qn("w:tcW"))
+                if old_tcW is not None:
+                    tcPr.remove(old_tcW)
+                tcPr.append(parse_xml(f'<w:tcW {nsdecls("w")} w:w="{w_dxa}" w:type="dxa"/>'))
 
     sp = doc.add_paragraph()
+    set_para_rtl(sp, True)
     sp.paragraph_format.space_before = Pt(0)
     sp.paragraph_format.space_after = Pt(4)
 
@@ -276,10 +327,13 @@ def add_table(doc, headers, rows, col_widths_cm=None, ltr_cols=None):
 def build_doc():
     doc = Document()
     for section in doc.sections:
-        section.top_margin = Cm(1.8)
-        section.bottom_margin = Cm(1.8)
-        section.left_margin = Cm(1.8)
-        section.right_margin = Cm(1.8)
+        section.top_margin = Cm(1.7)
+        section.bottom_margin = Cm(1.7)
+        section.left_margin = Cm(1.5)
+        section.right_margin = Cm(1.5)
+        sectPr = section._sectPr
+        if sectPr.find(qn("w:bidi")) is None:
+            sectPr.append(OxmlElement("w:bidi"))
 
     add_title_block(doc)
 
@@ -290,12 +344,12 @@ def build_doc():
         ["مرحله", "موضوع", "وضعیت فعلی", "خروجی کلیدی"],
         [
             ["مرحله ۰", "آماده‌سازی محیط GNS3، ایمیج لینوکس v2، اسکریپت‌های اجرا و داشبورد", "انجام و تست شد", "monet-ie-linux:2 + Start-Lab.cmd + داشبورد MedNet Ops"],
-            ["مرحله ۱", "زیرساخت سلسله‌مراتبی DNS (بخش ۵ و سناریوهای ۱۱ تا ۱۴)", "انجام و تست شد", "BIND9 Parent/Child + Unbound Resolver + PCAP Delegation"],
+            ["مرحله ۱", "زیرساخت سلسله‌مراتبی DNS (بخش ۵ و سناریوهای ۱۱ تا ۱۴)", "انجام و تست شد", "سرورهای BIND9 والد/فرزند + Unbound + کپچر Delegation"],
             ["مرحله ۲", "پروتکل و سرویس TCP مدیریت رخدادها + Framing + Idempotency + SQLite", "انجام و تست شد", "سوکت خالص TCP:9100 + SQLite WAL + تست ۸ سناریو + ۲ PCAP"],
             ["مرحله ۳", "سامانه مستقل ارسال و دریافت دستورالعمل اضطراری روی UDP (بخش ۹)", "انجام و تست شد", "UDP:9200 هم‌زمان + Dedup + ACK نامعتبر/تأخیردار + ۲ PCAP"],
-            ["مرحله ۴", "انتقال کنترل‌شده سرویس، خرابی مسیر RIPv2، سناریوهای ترکیبی و تحویل نهایی", "انجام و تست شد", "migrate_service.py + verify_phase4.py + ۲ PCAP + PROTOCOL_SPEC.md + WIRESHARK_ANALYSIS.md"],
+            ["مرحله ۴", "انتقال کنترل‌شده سرویس، خرابی مسیر RIPv2، سناریوهای ترکیبی و تحویل نهایی", "انجام و تست شد", "migrate_service.py + verify_phase4.py + ۲ PCAP + مستندات پروتکل و Wireshark"],
         ],
-        col_widths_cm=[2.0, 6.2, 2.8, 6.2],
+        col_widths_cm=[2.1, 6.2, 2.8, 6.9],
     )
 
     # =========================================================================
@@ -332,7 +386,7 @@ def build_doc():
             ["docker/Dockerfile.linux", "دستورالعمل ساخت ایمیج monet-ie-linux:2 شامل BIND9، Unbound، dig، SQLite و ابزارهای شبکه."],
             ["scripts/cleanup-windows.ps1 و prepare-vmx.ps1", "اسکریپت‌های کمکی خودترمیم که از خطاهای روز ارائه (پورت اشغال، Another GNS3 is running، قفل VMX) جلوگیری می‌کنند."],
         ],
-        col_widths_cm=[6.5, 10.7],
+        col_widths_cm=[6.5, 11.5],
         ltr_cols={0},
     )
 
@@ -350,28 +404,28 @@ def build_doc():
     add_h2(doc, "۱.۱ نگاشت نودها، نقش‌های DNS و محل فایل‌ها")
     add_table(
         doc,
-        ["نود در GNS3", "آدرس IP", "سرویس و نقش DNS", "فایل‌ها در ویندوز ← داخل کانتینر"],
+        ["نود در GNS3", "آدرس IP", "سرویس و نقش DNS", "مسیر فایل‌ها در پروژه و کانتینر"],
         [
             [
                 "WebServer\n(مرکز فرماندهی)",
                 "10.40.0.58",
                 "BIND9 (named)\nParent Authoritative\nدامنه emergency.test\n(recursion خاموش)",
-                "dns/parent/named.conf\ndns/parent/db.emergency.test\ndns/parent/dns-ctl.sh\n← /lab/dns/",
+                "dns/parent/named.conf\ndns/parent/db.emergency.test\ndns/parent/dns-ctl.sh\n-> Container: /lab/dns/",
             ],
             [
                 "HTTPclientB\n(بیمارستان B)",
                 "10.40.0.36",
                 "BIND9 (named)\nChild Authoritative\nزیردامنه hospital-b.emergency.test\n(recursion خاموش)",
-                "dns/child/named.conf\ndns/child/db.hospital-b.emergency.test\ndns/child/dns-ctl.sh\n← /lab/dns/",
+                "dns/child/named.conf\ndns/child/db.hospital-b.emergency.test\ndns/child/dns-ctl.sh\n-> Container: /lab/dns/",
             ],
             [
                 "HTTPclient\n(بیمارستان A)",
                 "10.40.0.4",
                 "Unbound\nCaching DNS Resolver\nفقط stub-zone به 10.40.0.58",
-                "dns/resolver/unbound.conf\ndns/resolver/dns-ctl.sh\n← /lab/dns/",
+                "dns/resolver/unbound.conf\ndns/resolver/dns-ctl.sh\n-> Container: /lab/dns/",
             ],
         ],
-        col_widths_cm=[3.0, 2.4, 5.2, 6.6],
+        col_widths_cm=[2.9, 2.3, 5.2, 7.6],
         ltr_cols={1, 3},
     )
     add_body(
@@ -391,14 +445,14 @@ def build_doc():
             ["center.emergency.test", "A", "90s", "10.40.0.58", "نام سیستم میزبان مرکز فرماندهی (Parent)"],
             ["hospital-a.emergency.test", "A", "90s", "10.40.0.4", "نام سیستم بیمارستان اول (Parent)"],
             ["dispatch.emergency.test", "CNAME", "30s", "center.emergency.test.", "نام ثابت سرویس مدیریت رخدادها — هنگام Migration تغییر می‌کند (Parent)"],
-            ["reports.emergency.test", "CNAME", "30s", "dispatch.emergency.test.", "نام مستعار زنجیره‌ای سرویس (reports → dispatch → center) (Parent)"],
+            ["reports.emergency.test", "CNAME", "30s", "dispatch.emergency.test.", "نام مستعار زنجیره‌ای سرویس (از reports به dispatch و center) (Parent)"],
             ["hospital-b.emergency.test", "NS", "90s", "ns1.hospital-b.emergency.test.", "واگذاری واقعی (Delegation) زیردامنه بیمارستان دوم (Parent)"],
             ["ns1.hospital-b.emergency.test", "A (Glue)", "90s", "10.40.0.36", "رکورد Glue در Parent برای شکستن حلقه وابستگی نام سرور زیردامنه"],
             ["node.hospital-b.emergency.test", "A", "90s", "10.40.0.36", "نام سیستم بیمارستان دوم (فقط در Child Zone)"],
             ["backup.hospital-b.emergency.test", "A", "90s", "10.40.0.36", "محل اجرای سرویس جایگزین هنگام انتقال سرویس (فقط در Child Zone)"],
-            ["ttl-alias / ttl-target / ttl-alt", "CNAME / A", "30s / 90s", "ttl-alias → ttl-target (10.40.0.58)", "رکوردهای مستقل آزمایش TTL (بخش ۵.۶) بدون اختلال در سرویس اصلی"],
+            ["ttl-alias / ttl-target / ttl-alt", "CNAME / A", "30s / 90s", "ttl-alias -> ttl-target (10.40.0.58)", "رکوردهای مستقل آزمایش TTL (بخش ۵.۶) بدون اختلال در سرویس اصلی"],
         ],
-        col_widths_cm=[4.5, 1.7, 1.8, 4.0, 5.2],
+        col_widths_cm=[4.7, 1.7, 1.8, 4.3, 5.5],
         ltr_cols={0, 1, 2, 3},
     )
 
@@ -433,29 +487,31 @@ def build_doc():
     add_h2(doc, "۱.۳ اسکریپت‌های کنترلی آماده برای روز ارائه (dns-ctl.sh)")
     add_body(
         doc,
-        "روی هر سه میزبان اسکریپت /lab/dns/dns-ctl.sh قرار دادیم تا در جلسه ارائه بدون دستکاری دستی فایل‌های Zone و بدون استرس خطای تایپی، تمام تغییرات و آزمایش‌های DNS را با یک دستور اجرا کنید:",
+        "روی هر سه میزبان اسکریپت /lab/dns/dns-ctl.sh قرار دادیم تا در جلسه ارائه بدون دستکاری دستی فایل‌های Zone و بدون استرس خطای تایپی، تمام تغییرات و آزمایش‌های DNS را با یک دستور از Node Shell داشبورد یا کنسول GNS3 اجرا کنید:",
     )
     add_code_block(
         doc,
-        "دستورات پرکاربرد در جلسه ارائه (از Node Shell در داشبورد یا کنسول GNS3):",
-        """# روی WebServer (10.40.0.58 - Parent Authoritative):
-/lab/dns/dns-ctl.sh status               # وضعیت BIND9
-/lab/dns/dns-ctl.sh switch-to-backup     # تغییر dispatch -> backup.hospital-b.emergency.test (بخش 12)
-/lab/dns/dns-ctl.sh switch-to-primary    # بازگشت dispatch -> center.emergency.test
-/lab/dns/dns-ctl.sh ttl-cname-alt        # تغییر CNAME آزمایشی به ttl-alt (سناریو 12 - آزمایش 1)
-/lab/dns/dns-ctl.sh ttl-a-change 10.40.0.62  # تغییر فقط رکورد A آزمایشی (سناریو 12 - آزمایش 2)
-/lab/dns/dns-ctl.sh ttl-reset            # برگرداندن رکوردهای TTL به حالت اولیه
-/lab/dns/dns-ctl.sh neg-add negtest 10.40.0.60   # ساخت رکورد پس از NXDOMAIN (سناریو 13)
-/lab/dns/dns-ctl.sh neg-del negtest      # حذف رکورد آزمایشی Negative Caching
-/lab/dns/dns-ctl.sh stop | start         # خاموش/روشن کردن Parent DNS (سناریو 15)
+        "روی WebServer (10.40.0.58 — Parent Authoritative):",
+        """/lab/dns/dns-ctl.sh status                    # Check BIND9 status
+/lab/dns/dns-ctl.sh switch-to-backup          # dispatch -> backup.hospital-b (Sec 12)
+/lab/dns/dns-ctl.sh switch-to-primary         # dispatch -> center.emergency.test
+/lab/dns/dns-ctl.sh ttl-cname-alt             # TTL test 1: point ttl-alias to ttl-alt
+/lab/dns/dns-ctl.sh ttl-a-change 10.40.0.62   # TTL test 2: change only A record
+/lab/dns/dns-ctl.sh ttl-reset                 # Restore original TTL test records
+/lab/dns/dns-ctl.sh neg-add negtest 10.40.0.60  # Scenario 13: add record after NXDOMAIN
+/lab/dns/dns-ctl.sh neg-del negtest           # Remove negative-cache test record
+/lab/dns/dns-ctl.sh stop | start              # Scenario 15: stop or start Parent DNS""",
+    )
+    add_code_block(
+        doc,
+        "روی HTTPclientB (10.40.0.36 — Child Authoritative) و HTTPclient (10.40.0.4 — Resolver):",
+        """# On HTTPclientB (Child Authoritative - Scenario 14):
+/lab/dns/dns-ctl.sh stop | start | status
 
-# روی HTTPclientB (10.40.0.36 - Child Authoritative):
-/lab/dns/dns-ctl.sh stop | start | status  # خاموش کردن DNS زیردامنه برای سناریو 14
-
-# روی HTTPclient (10.40.0.4 - Caching Resolver):
-/lab/dns/dns-ctl.sh status               # وضعیت Unbound
-/lab/dns/dns-ctl.sh flush                # پاک کردن کش emergency.test قبل از شروع آزمایش تازه
-/lab/dns/dns-ctl.sh dump-cache           # نمایش محتوای زنده کش Resolver و TTLهای باقی‌مانده""",
+# On HTTPclient (Unbound Caching Resolver):
+/lab/dns/dns-ctl.sh status                    # Check Unbound status
+/lab/dns/dns-ctl.sh flush                     # Flush emergency.test cache + infra cache
+/lab/dns/dns-ctl.sh dump-cache                # Inspect live cached RRsets and TTLs""",
     )
 
     add_h2(doc, "۱.۴ خلاصه نتایج تست‌های واقعی انجام‌شده (سناریوهای ۱۱ تا ۱۴)")
@@ -533,7 +589,7 @@ def build_doc():
                 "دامنه اصلی (center.emergency.test): موفق (NOERROR). رکورد کش‌شده زیردامنه (node.hospital-b): موفق از کش (TTL=87). رکورد کش‌نشده زیردامنه (backup.hospital-b): خطای Timeout / SERVFAIL چون سرور مسئول 10.40.0.36 خاموش است. پس از روشن کردن مجدد Child، بدون نیاز به flush خودکار بازیابی و موفق شد.",
             ],
         ],
-        col_widths_cm=[2.6, 5.8, 8.8],
+        col_widths_cm=[2.7, 6.1, 9.2],
     )
 
     add_code_block(doc, "گزیده خروجی واقعی ثبت‌شده در logs/phase1_dns_verification.log:", snippet)
@@ -575,18 +631,18 @@ def build_doc():
     add_h2(doc, "۲.۱ فایل‌های پیاده‌سازی‌شده و محل استقرار")
     add_table(
         doc,
-        ["فایل در پوشه پروژه (app/ ← /lab/app/)", "نقش و مسئولیت فنی"],
+        ["فایل در پروژه (پوشه app و مسیر /lab/app)", "نقش و مسئولیت فنی"],
         [
             ["app/protocol.py", "تعریف فریم ۴بایتی طول (Length-Prefixed UTF-8 JSON)، سقف اندازه 1 MiB، کلاس FrameBuffer مجزا برای هر اتصال، اعتبارسنجی دقیق پیام‌ها و تولید هش SHA-256 برای تشخیص تعارض request_id."],
             ["app/storage.py", "ذخیره‌سازی پایدار SQLite در حالت WAL و synchronous=FULL با دو جدول incidents و processed_requests که هر SUBMIT و UPDATE را در یک تراکنش اتمیک BEGIN IMMEDIATE ثبت می‌کند."],
             ["app/tcp_server.py", "سرور چندکلاینتی TCP (یک Thread مستقل + بافر مجزا به ازای هر کلاینت)، لاگ ساختاریافته JSONL، خاموش شدن تمیز و تزریق خطای کنترل‌شده drop-before-ack / delay-ack."],
             ["app/tcp_client.py", "کلاینت بیمارستان‌ها (submit / status / list / hold-session) با Resolve مجدد DNS در هر اتصال، تفکیک CONFIRMED / DEFINITE_ERROR / UNCERTAIN و تلاش مجدد محدود با حفظ request_id."],
-            ["app/tcp_admin.py", "ابزار مدیریتی مرکز فرماندهی (update / status / list) برای اعمال تغییر وضعیت روی ترتیب مجاز RECEIVED → IN_PROGRESS → RESOLVED."],
+            ["app/tcp_admin.py", "ابزار مدیریتی مرکز فرماندهی (update / status / list) برای اعمال تغییر وضعیت فقط روی ترتیب مجاز RECEIVED به IN_PROGRESS و سپس RESOLVED."],
             ["app/tcp_fault_tester.py", "برنامه مستقل تولید خطا و سناریوهای آزمایشی (partial-hold، incomplete-eof، coalesced، oversize-frame، concurrent-dup، invalid-suite)."],
             ["app/tcp-ctl.sh", "اسکریپت کنترل تک‌دستوری روی کانتینر (start / stop / kill-hard / arm-drop-before-ack / dump-db / reset-db / logs)."],
             ["scripts/deploy_tcp.py و verify_tcp.py", "استقرار خودکار روی WebServer، HTTPclient و HTTPclientB + اجرای خودکار ۸ سناریو (۱ تا ۶، ۱۵ و ۱۷) و ذخیره لاگ و ۲ فایل PCAP."],
         ],
-        col_widths_cm=[5.8, 11.4],
+        col_widths_cm=[5.9, 12.1],
         ltr_cols={0},
     )
     add_body(
@@ -599,11 +655,20 @@ def build_doc():
     add_code_block(
         doc,
         "قالب فریم روی سیم (Wire Framing) و نمونه پیام‌های درخواست / پاسخ:",
-        """Wire Frame:  [ 4-byte unsigned big-endian length N (1 <= N <= 1,048,576) ] + [ N bytes UTF-8 JSON ]
+        """Wire Frame:
+  [ 4-byte unsigned big-endian length N (1 <= N <= 1,048,576) ] + [ N bytes UTF-8 JSON ]
 
-Request : {"type":"SUBMIT","request_id":"req-s1-101","payload":{"incident_id":"INC-101","origin":"hospital-a","category":"CARDIAC","priority":"CRITICAL","description":"..."}}
-ACK     : {"type":"ACK","request_id":"req-s1-101","operation":"SUBMIT","duplicate":false,"message":"...","data":{"incident":{...}},"server_host":"WebServer","timestamp":"..."}
-ERROR   : {"type":"ERROR","request_id":"req-s1-bad","error_code":"INVALID_TRANSITION","message":"...","server_host":"WebServer","timestamp":"..."}
+Request:
+  {"type":"SUBMIT","request_id":"req-s1-101","payload":{"incident_id":"INC-101",
+   "origin":"hospital-a","category":"CARDIAC","priority":"CRITICAL","description":"..."}}
+
+ACK:
+  {"type":"ACK","request_id":"req-s1-101","operation":"SUBMIT","duplicate":false,
+   "message":"...","data":{"incident":{...}},"server_host":"WebServer","timestamp":"..."}
+
+ERROR:
+  {"type":"ERROR","request_id":"req-s1-bad","error_code":"INVALID_TRANSITION",
+   "message":"...","server_host":"WebServer","timestamp":"..."}
 
 Allowed State Machine (strict):  RECEIVED  -->  IN_PROGRESS  -->  RESOLVED""",
     )
@@ -639,21 +704,24 @@ Allowed State Machine (strict):  RECEIVED  -->  IN_PROGRESS  -->  RESOLVED""",
     add_h2(doc, "۲.۳ دستورات آماده ارائه برای سامانه TCP")
     add_code_block(
         doc,
-        "دستورات کلیدی تست و ارائه (همگی در Quick Commands داشبورد MedNet Ops هم قرار گرفته‌اند):",
-        """# روی WebServer (مدیریت سرور، دیتابیس، تغییر وضعیت و تزریق خطا):
-/lab/app/tcp-ctl.sh status | start | stop | kill-hard
-/lab/app/tcp-ctl.sh dump-db                     # نمایش زنده جداول incidents و processed_requests
-/lab/app/tcp-ctl.sh arm-drop-before-ack         # مسلح کردن خطای سناریو ۴ (قطع TCP پس از Commit و قبل از ACK)
+        "روی WebServer (مدیریت سرور، دیتابیس، تغییر وضعیت و تزریق خطا):",
+        """/lab/app/tcp-ctl.sh status | start | stop | kill-hard
+/lab/app/tcp-ctl.sh dump-db                     # Show incidents & processed_requests
+/lab/app/tcp-ctl.sh arm-drop-before-ack         # Scenario 4: RST after commit, before ACK
 python3 /lab/app/tcp_admin.py update --incident-id INC-DEMO-1 --status IN_PROGRESS
-python3 /lab/app/tcp_admin.py update --incident-id INC-DEMO-1 --status RESOLVED
-
-# روی HTTPclient / HTTPclientB (ارسال گزارش، پیگیری و تست‌های Framing/خطا):
-python3 /lab/app/tcp_client.py submit --incident-id INC-DEMO-1 --origin hospital-a \\
+python3 /lab/app/tcp_admin.py update --incident-id INC-DEMO-1 --status RESOLVED""",
+    )
+    add_code_block(
+        doc,
+        "روی HTTPclient / HTTPclientB (ارسال گزارش، پیگیری و تست‌های Framing/خطا):",
+        """python3 /lab/app/tcp_client.py submit --incident-id INC-DEMO-1 --origin hospital-a \\
     --category CARDIAC --priority CRITICAL --description "Demo alert" --request-id req-demo-1
 python3 /lab/app/tcp_client.py list
-python3 /lab/app/tcp_fault_tester.py partial-hold --incident-id INC-P --request-id req-p --hold-seconds 5
+python3 /lab/app/tcp_fault_tester.py partial-hold --incident-id INC-P \\
+    --request-id req-p --hold-seconds 5
 python3 /lab/app/tcp_fault_tester.py coalesced --prefix INC-C
-python3 /lab/app/tcp_fault_tester.py concurrent-dup --op UPDATE --incident-id INC-DEMO-1 --request-id req-race --new-status IN_PROGRESS""",
+python3 /lab/app/tcp_fault_tester.py concurrent-dup --op UPDATE --incident-id INC-DEMO-1 \\
+    --request-id req-race --new-status IN_PROGRESS""",
     )
 
     add_h2(doc, "۲.۴ خلاصه نتایج تست‌های واقعی انجام‌شده (سناریوهای ۱ تا ۶، ۱۵ و ۱۷)")
@@ -669,7 +737,7 @@ python3 /lab/app/tcp_fault_tester.py concurrent-dup --op UPDATE --incident-id IN
             [
                 "سناریو ۱\nعملکرد عادی",
                 "ثبت گزارش از هر دو بیمارستان (هم از dispatch و هم زنجیره reports)، تغییر وضعیت مجاز و ارسال تغییر وضعیت‌های غیرمجاز و درخواست‌های نامعتبر",
-                "گزارش‌های INC-101، INC-102 و INC-201 ثبت شدند؛ INC-101 به IN_PROGRESS و RESOLVED رفت؛ پرش RECEIVED→RESOLVED، برگشت RESOLVED→IN_PROGRESS و ۵ پیام نامعتبر همگی با DEFINITE_ERROR (تلاش=۱، بدون تکرار خودکار) رد شدند.",
+                "گزارش‌های INC-101، INC-102 و INC-201 ثبت شدند؛ INC-101 به IN_PROGRESS و سپس RESOLVED رفت؛ پرش از RECEIVED به RESOLVED، برگشت به عقب و ۵ پیام نامعتبر همگی با DEFINITE_ERROR (تلاش=۱، بدون تکرار خودکار) رد شدند.",
             ],
             [
                 "سناریو ۲\nهم‌زمانی و نیمه‌کاره",
@@ -707,7 +775,7 @@ python3 /lab/app/tcp_fault_tester.py concurrent-dup --op UPDATE --incident-id IN
                 "نام dispatch.emergency.test به 10.40.0.58 تبدیل شد (DNS سالم)، ping با 0% افت موفق بود (لایه ۳ سالم)، اما کلاینت TCP خطای ConnectionRefusedError گرفت (سرویس لایه ۷ خاموش).",
             ],
         ],
-        col_widths_cm=[2.6, 5.8, 8.8],
+        col_widths_cm=[2.7, 6.1, 9.2],
     )
 
     if TCP_LOG.is_file():
@@ -782,7 +850,7 @@ python3 /lab/app/tcp_fault_tester.py concurrent-dup --op UPDATE --incident-id IN
     add_h2(doc, "۳.۱ فایل‌های سامانه UDP و محل استقرار")
     add_table(
         doc,
-        ["فایل در پروژه (app/ ← /lab/app/)", "نقش و مسئولیت فنی"],
+        ["فایل در پروژه (پوشه app و مسیر /lab/app)", "نقش و مسئولیت فنی"],
         [
             ["app/udp_protocol.py", "ساختار دیتاگرم‌های JSON برای INSTRUCTION، INSTRUCTION_ACK و INSTRUCTION_ERROR + اعتبارسنجی ۶ فیلد اجباری بخش ۹.۱ و هش SHA-256 برای تشخیص تعارض alert_id."],
             ["app/udp_receiver.py", "گیرنده دائمی بیمارستان روی UDP:9200 با جدول SQLite برای تشخیص تکراری (execution_count=1 و بازارسال ACK بدون اجرای دوباره)، رد تعارض ALERT_ID_CONFLICT و ۳ قلاب تزریق خطای کنترل‌شده."],
@@ -791,7 +859,7 @@ python3 /lab/app/tcp_fault_tester.py concurrent-dup --op UPDATE --incident-id IN
             ["app/udp-ctl.sh", "اسکریپت کنترل تک‌دستوری روی کانتینر (start / stop / status / dump-db / reset-db / arm-drop-first-instruction / arm-drop-first-ack / arm-delay-ack)."],
             ["scripts/deploy_udp.py و verify_udp.py", "استقرار و اتواستارت روی HTTPclient و HTTPclientB + اجرای خودکار سناریوهای ۷ تا ۱۰، بخش ۹.۴/۹.۵ و استقلال سناریو ۱۷ با ۲ فایل PCAP."],
         ],
-        col_widths_cm=[5.8, 11.4],
+        col_widths_cm=[5.9, 12.1],
         ltr_cols={0},
     )
 
@@ -799,9 +867,19 @@ python3 /lab/app/tcp_fault_tester.py concurrent-dup --op UPDATE --incident-id IN
     add_code_block(
         doc,
         "قالب دیتاگرم‌های JSON (ارسال مستقیم در یک Datagram بدون لایه TCP):",
-        """INSTRUCTION       : {"type":"INSTRUCTION","alert_id":"ALT-S7","incident_id":"INC-101","destination":"hospital-a.emergency.test","priority":"CRITICAL","instruction":"...","sender_host":"WebServer","attempt":1,"timestamp":"..."}
-INSTRUCTION_ACK   : {"type":"INSTRUCTION_ACK","alert_id":"ALT-S7","incident_id":"INC-101","receiver":"hospital-a.emergency.test","receiver_host":"HTTPclient","status":"ACCEPTED","duplicate":false,"message":"...","timestamp":"..."}
-INSTRUCTION_ERROR : {"type":"INSTRUCTION_ERROR","alert_id":"ALT-S8","receiver":"hospital-a.emergency.test","error_code":"ALERT_ID_CONFLICT","message":"...","timestamp":"..."}""",
+        """INSTRUCTION:
+  {"type":"INSTRUCTION","alert_id":"ALT-S7","incident_id":"INC-101","priority":"CRITICAL",
+   "destination":"hospital-a.emergency.test","instruction":"...","sender_host":"WebServer",
+   "attempt":1,"timestamp":"..."}
+
+INSTRUCTION_ACK:
+  {"type":"INSTRUCTION_ACK","alert_id":"ALT-S7","incident_id":"INC-101","status":"ACCEPTED",
+   "receiver":"hospital-a.emergency.test","receiver_host":"HTTPclient","duplicate":false,
+   "message":"...","timestamp":"..."}
+
+INSTRUCTION_ERROR:
+  {"type":"INSTRUCTION_ERROR","alert_id":"ALT-S8","receiver":"hospital-a.emergency.test",
+   "error_code":"ALERT_ID_CONFLICT","message":"...","timestamp":"..."}""",
     )
 
     add_callout(
@@ -831,19 +909,27 @@ INSTRUCTION_ERROR : {"type":"INSTRUCTION_ERROR","alert_id":"ALT-S8","receiver":"
     add_h2(doc, "۳.۳ دستورات آماده ارائه برای سامانه UDP")
     add_code_block(
         doc,
-        "دستورات کلیدی تست و ارائه UDP (در Quick Commands داشبورد MedNet Ops هم قرار گرفته‌اند):",
-        """# روی WebServer (فرستنده دستورالعمل‌ها):
-python3 /lab/app/udp_sender.py send --dest hospital-a.emergency.test --alert-id ALT-DEMO-1 \\
+        "روی WebServer (فرستنده دستورالعمل‌ها):",
+        """python3 /lab/app/udp_sender.py send --dest hospital-a.emergency.test --alert-id ALT-DEMO-1 \\
     --incident-id INC-DEMO-1 --priority CRITICAL --instruction "Prepare Trauma Bay 1"
-python3 /lab/app/udp_sender.py batch --alerts-json '[{"alert_id":"ALT-B1","incident_id":"INC-DEMO-1","destination":"hospital-a.emergency.test","priority":"CRITICAL","instruction":"Alert A"},{"alert_id":"ALT-B2","incident_id":"INC-DEMO-1","destination":"node.hospital-b.emergency.test","priority":"HIGH","instruction":"Alert B"}]'
-/lab/app/udp-ctl.sh sender-logs 20
 
-# روی HTTPclient یا HTTPclientB (گیرنده بیمارستان و تزریق خطا):
-/lab/app/udp-ctl.sh status && /lab/app/udp-ctl.sh dump-db
-/lab/app/udp-ctl.sh arm-drop-first-instruction   # سناریو ۷
-/lab/app/udp-ctl.sh arm-drop-first-ack           # سناریو ۸
-/lab/app/udp-ctl.sh arm-delay-ack 2.5            # سناریو ۹
-/lab/app/udp-ctl.sh stop | start                 # سناریو ۱۰""",
+python3 /lab/app/udp_sender.py batch --alerts-json '[
+  {"alert_id":"ALT-B1","incident_id":"INC-DEMO-1","destination":"hospital-a.emergency.test",
+   "priority":"CRITICAL","instruction":"Alert A"},
+  {"alert_id":"ALT-B2","incident_id":"INC-DEMO-1","destination":"node.hospital-b.emergency.test",
+   "priority":"HIGH","instruction":"Alert B"}
+]'
+
+/lab/app/udp-ctl.sh sender-logs 20""",
+    )
+    add_code_block(
+        doc,
+        "روی HTTPclient یا HTTPclientB (گیرنده بیمارستان و تزریق خطا):",
+        """/lab/app/udp-ctl.sh status && /lab/app/udp-ctl.sh dump-db
+/lab/app/udp-ctl.sh arm-drop-first-instruction   # Scenario 7: drop 1st instruction
+/lab/app/udp-ctl.sh arm-drop-first-ack           # Scenario 8: drop 1st ACK after exec
+/lab/app/udp-ctl.sh arm-delay-ack 2.5            # Scenario 9: delay ACK by 2.5s
+/lab/app/udp-ctl.sh stop | start                 # Scenario 10: receiver outage""",
     )
 
     add_h2(doc, "۳.۴ خلاصه نتایج تست‌های واقعی انجام‌شده (سناریوهای ۷ تا ۱۰ و استقلال از TCP)")
@@ -859,12 +945,12 @@ python3 /lab/app/udp_sender.py batch --alerts-json '[{"alert_id":"ALT-B1","incid
             [
                 "سناریو ۷\nحذف دستورالعمل اول",
                 "مسلح کردن arm-drop-first-instruction روی Hospital A و ارسال ALT-S7 با timeout=1.5s و retries=3",
-                "تلاش ۱ نادیده گرفته شد → Timeout → تلاش ۲ موفق (CONFIRMED، attempts=2، duplicate=false) و execs=1 در دیتابیس گیرنده. ضبط در scenario7_8_udp_retry_dedup.pcap.",
+                "تلاش ۱ نادیده گرفته شد و Timeout خورد؛ تلاش ۲ موفق شد (CONFIRMED، attempts=2، duplicate=false) و execs=1 در دیتابیس گیرنده ثبت ماند. ضبط در scenario7_8_udp_retry_dedup.pcap.",
             ],
             [
                 "سناریو ۸\nحذف اولین ACK + تعارض",
                 "مسلح کردن arm-drop-first-ack روی Hospital A، ارسال ALT-S8 و سپس ارسال دستورالعمل متعارض با همان ALT-S8",
-                "بار اول اجرا شد (execs=1) ولی ACK نفرستاد → Timeout → تلاش ۲ با receiver_dedup=true و execs=1 و dups=1 تأیید شد! دستورالعمل متعارض با ALERT_ID_CONFLICT رد شد.",
+                "بار اول اجرا شد (execs=1) ولی ACK نفرستاد و Timeout خورد؛ تلاش ۲ با receiver_dedup=true و execs=1 و dups=1 تأیید شد! دستورالعمل متعارض با ALERT_ID_CONFLICT رد شد.",
             ],
             [
                 "سناریو ۹\nهم‌زمانی + ACK خراب/تأخیردار",
@@ -882,7 +968,7 @@ python3 /lab/app/udp_sender.py batch --alerts-json '[{"alert_id":"ALT-B1","incid
                 "با وجود خاموش بودن سرویس TCP، ارسال و دریافت دستورالعمل UDP (ALT-S17-INDEP) بدون هیچ مشکلی CONFIRMED شد.",
             ],
         ],
-        col_widths_cm=[2.6, 5.8, 8.8],
+        col_widths_cm=[2.7, 6.1, 9.2],
     )
 
     if UDP_LOG.is_file():
@@ -957,24 +1043,27 @@ python3 /lab/app/udp_sender.py batch --alerts-json '[{"alert_id":"ALT-B1","incid
             ["WIRESHARK_ANALYSIS.md", "جدول ۱۳ردیفه تحلیل بسته‌های بخش ۱۴ با فیلترهای دقیق Wireshark و شماره فریم‌های PCAPهای واقعی."],
             ["اسکریپت‌های ویندوز و tcp_client.py", "تشخیص خودکار VMX در OneDrive و IP با MAC/ARP، حذف CRLF در sync-dashboard-env.ps1، عبور از stub استور در install-dashboard-vm.ps1، صبر ۲۵ثانیه‌ای در cleanup-windows.ps1 و ثبت resolved_ip در خطای اتصال TCP."],
         ],
-        col_widths_cm=[5.6, 11.6],
+        col_widths_cm=[5.9, 12.1],
         ltr_cols={0},
     )
 
     add_h2(doc, "۴.۲ روند اجرای انتقال کنترل‌شده سرویس و سناریوهای ترکیبی")
     add_code_block(
         doc,
-        "دستورات کلیدی مرحله ۴ (روی ویندوز و داخل کانتینرها):",
-        """# ۱) اجرای تست خودکار محلی (بدون نیاز به GNS3 VM):
-python -m unittest discover -s tests -v
-
-# ۲) انتقال کنترل‌شده سرویس به بیمارستان B (یا بازگشت به مرکز فرماندهی):
-python scripts/migrate_service.py to-backup
+        "۱) اجرای تست خودکار محلی (بدون نیاز به GNS3 VM):",
+        """python -m unittest discover -s tests -v""",
+    )
+    add_code_block(
+        doc,
+        "۲) انتقال کنترل‌شده سرویس به بیمارستان B (یا بازگشت به مرکز فرماندهی):",
+        """python scripts/migrate_service.py to-backup
 python scripts/migrate_service.py status
-python scripts/migrate_service.py to-primary --sync-back --flush-resolver
-
-# ۳) اجرای کامل سناریوهای زنده مرحله ۴ روی GNS3 VM:
-python scripts/verify_phase4.py""",
+python scripts/migrate_service.py to-primary --sync-back --flush-resolver""",
+    )
+    add_code_block(
+        doc,
+        "۳) اجرای کامل سناریوهای زنده مرحله ۴ روی GNS3 VM:",
+        """python scripts/verify_phase4.py""",
     )
 
     if PHASE4_LOG.is_file():
