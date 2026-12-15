@@ -6,6 +6,7 @@ A fault-tolerant distributed emergency management system built with **pure TCP &
 
 - [Protocol Specification (Section 18)](PROTOCOL_SPEC.md)
 - [Wireshark Packet Analysis Guide (Section 14)](WIRESHARK_ANALYSIS.md)
+- [Persian Technical Walkthrough (Phases 0–4, Word)](IE_P2_Walkthrough_FA.docx)
 - [Assignment Specification (Persian PDF)](IE_P2.pdf)
 - [Teammate Handoff & Runbook (Persian)](HANDOFF.md)
 
@@ -62,8 +63,9 @@ python -m unittest discover -s tests -v
    ```sh
    sudo docker image load -i monet-ie-p2-images.tar.gz
    ```
-3. In GNS3 GUI: `File → Import portable project` and select `lab/IE-P2-Lab.gns3project`.
-4. Launch with `Start-Lab.cmd` and open the live web UI with `Start-Dashboard.cmd` (`http://127.0.0.1:38120/`).
+3. In GNS3 GUI: `File → Import portable project` and select `lab/IE-P2-Lab.gns3project` (if running on Windows with GNS3 VM, ensure node `compute_id` is `"vm"`).
+4. Launch with `Start-Lab.cmd`, start all 17 nodes inside GNS3, and then open the live web UI with `Start-Dashboard.cmd` (`http://127.0.0.1:38120/`). Keep the `Start-Dashboard.cmd` window open and do not re-run `Start-Lab.cmd` while using the dashboard (shutting down `gns3server` also stops GNS3 VM).
+   - Portable Windows helpers in `scripts/` auto-detect `GNS3 VM.vmx` (including OneDrive `Documents\Virtual Machines`), detect VM guest IP via `vmrun` or MAC/ARP, skip the Microsoft Store `python.exe` stub, strip CRLF from `.env`, and wait cleanly for port `3080` shutdown.
 
 ### C. Deploy & Verify All 4 Phases on the Running Lab
 

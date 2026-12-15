@@ -293,7 +293,7 @@ def build_doc():
             ["مرحله ۱", "زیرساخت سلسله‌مراتبی DNS (بخش ۵ و سناریوهای ۱۱ تا ۱۴)", "انجام و تست شد", "BIND9 Parent/Child + Unbound Resolver + PCAP Delegation"],
             ["مرحله ۲", "پروتکل و سرویس TCP مدیریت رخدادها + Framing + Idempotency + SQLite", "انجام و تست شد", "سوکت خالص TCP:9100 + SQLite WAL + تست ۸ سناریو + ۲ PCAP"],
             ["مرحله ۳", "سامانه مستقل ارسال و دریافت دستورالعمل اضطراری روی UDP (بخش ۹)", "انجام و تست شد", "UDP:9200 هم‌زمان + Dedup + ACK نامعتبر/تأخیردار + ۲ PCAP"],
-            ["مرحله ۴", "انتقال کنترل‌شده سرویس، سناریوهای ترکیبی قطع لینک، مستند پروتکل و تحویل", "پیاده‌سازی و تست محلی کامل", "migrate_service.py + verify_phase4.py + tests/ + PROTOCOL_SPEC.md + WIRESHARK_ANALYSIS.md"],
+            ["مرحله ۴", "انتقال کنترل‌شده سرویس، خرابی مسیر RIPv2، سناریوهای ترکیبی و تحویل نهایی", "انجام و تست شد", "migrate_service.py + verify_phase4.py + ۲ PCAP + PROTOCOL_SPEC.md + WIRESHARK_ANALYSIS.md"],
         ],
         col_widths_cm=[2.0, 6.2, 2.8, 6.2],
     )
@@ -955,6 +955,7 @@ python3 /lab/app/udp_sender.py batch --alerts-json '[{"alert_id":"ALT-B1","incid
             ["tests/test_protocols_local.py", "تست واحد/یکپارچه سوکت واقعی (TCP Framing، هم‌زمانی، تعارض شناسه، Crash/Restart، Migration، UDP Retry/Dedup/Spoof/Late ACK)."],
             ["PROTOCOL_SPEC.md", "مستند مختصر ۹بخشی پروتکل مطابق بخش ۱۸ برای نوشتن کلاینت مستقل توسط ارزیاب."],
             ["WIRESHARK_ANALYSIS.md", "جدول ۱۳ردیفه تحلیل بسته‌های بخش ۱۴ با فیلترهای دقیق Wireshark و شماره فریم‌های PCAPهای واقعی."],
+            ["اسکریپت‌های ویندوز و tcp_client.py", "تشخیص خودکار VMX در OneDrive و IP با MAC/ARP، حذف CRLF در sync-dashboard-env.ps1، عبور از stub استور در install-dashboard-vm.ps1، صبر ۲۵ثانیه‌ای در cleanup-windows.ps1 و ثبت resolved_ip در خطای اتصال TCP."],
         ],
         col_widths_cm=[5.6, 11.6],
         ltr_cols={0},
@@ -977,10 +978,15 @@ python scripts/verify_phase4.py""",
     )
 
     if PHASE4_LOG.is_file():
-        p4_snippet = "\n".join(PHASE4_LOG.read_text(encoding="utf-8", errors="replace").splitlines()[:45])
+        p4_lines = PHASE4_LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+        p4_filtered = [
+            ln for ln in p4_lines
+            if not ln.startswith("    11:") and not ln.strip().startswith("cache")
+        ]
+        p4_snippet = "\n".join(p4_filtered[:40])
     else:
         p4_snippet = "(پس از راه‌اندازی GNS3 VM و اجرای python scripts/verify_phase4.py خروجی زنده در logs/phase4_migration_combined.log ثبت می‌شود)"
-    add_code_block(doc, "گزیده خروجی سناریوهای مرحله ۴ (logs/phase4_migration_combined.log):", p4_snippet)
+    add_code_block(doc, "گزیده خروجی واقعی سناریوهای مرحله ۴ (logs/phase4_migration_combined.log):", p4_snippet)
 
     add_callout(
         doc,
