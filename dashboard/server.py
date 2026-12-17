@@ -242,24 +242,209 @@ class Dashboard:
             info = await self.ping(source, primary(node))
             return {**info, "node": node["node_id"], "source": source["name"], "address": primary(node)}
 
-        async def service(server, client):
-            address, port = primary(server), SERVICES[server["name"]]
-            code, raw = await command("docker", "exec", self.container(client), "curl", "-sS", "--max-time", "3",
-                                      "-o", "/dev/null", "-w", "%{http_code} %{time_total}", f"http://{address}:{port}/")
-            parts = raw.split()
-            return {"name": server["name"], "address": address, "port": port, "source": client["name"],
-                    "ok": code == 0 and parts[0].startswith("2"),
-                    "http": parts[0] if code == 0 else None,
-                    "ms": round(float(parts[1]) * 1000) if code == 0 else None}
+        async def p2_services():
+            by_name = {n["name"]: n for n in nodes if n["status"] == "started" and n["node_type"] == "docker"}
+            web_n, h1_n, h2_n, r3_n = by_name.get("WebServer"), by_name.get("HTTPclient"), by_name.get("HTTPclientB"), by_name.get("R3")
 
-        clients = [n for n in sources if n["name"] in ("HTTPclient", "HTTPclientB")] or [source]
+            async def exec_in(node, sh_cmd, timeout=3.5):
+                if not node:
+                    return -1, ""
+                try:
+                    return await command("docker", "exec", self.container(node), "sh", "-c", sh_cmd, timeout=timeout)
+                except Exception:
+                    return -1, ""
+
+            async def check_parent_dns():
+                rc, out = await exec_in(
+                    web_n,
+                    "dig +time=1 +tries=1 +noall +answer @10.40.0.58 dispatch.emergency.test +norecurse 2>/dev/null",
+                )
+                cname = ""
+                for ln in out.splitlines():
+                    if "\tCNAME\t" in ln or " CNAME " in ln:
+                        cname = ln.split()[-1].rstrip(".")
+                        break
+                ok = rc == 0 and bool(cname)
+                return {
+                    "name": "Parent DNS",
+                    "port": 53,
+                    "detail": f"WebServer · dispatch → {cname}" if ok else "WebServer (10.40.0.58:53) unreachable",
+                    "badge": "Backup" if "hospital-b" in cname else ("UP" if ok else "DOWN"),
+                    "kind": "warn" if "hospital-b" in cname else ("good" if ok else "bad"),
+                    "ok": ok,
+                }
+
+            async def check_child_dns():
+                rc, out = await exec_in(
+                    h2_n,
+                    "dig +time=1 +tries=1 +noall +answer @10.40.0.36 node.hospital-b.emergency.test +norecurse 2>/dev/null",
+                )
+                ok = rc == 0 and "10.40.0.36" in out
+                return {
+                    "name": "Child DNS",
+                    "port": 53,
+                    "detail": "HTTPclientB · hospital-b.emergency.test" if ok else "HTTPclientB (10.40.0.36:53) down",
+                    "badge": "UP" if ok else "DOWN",
+                    "kind": "good" if ok else "bad",
+                    "ok": ok,
+                }
+
+            async def check_resolver():
+                # Inspect Unbound passively via unbound-control so probing NEVER warms or perturbs DNS cache/TTL!
+                rc, out = await exec_in(
+                    h1_n,
+                    "unbound-control -c /lab/dns/unbound.conf status >/dev/null 2>&1 || exit 1; "
+                    "unbound-control -c /lab/dns/unbound.conf dump_cache 2>/dev/null | grep -E '^dispatch\\.emergency\\.test\\.' | head -n 2 || true",
+                )
+                ok = rc == 0
+                cname_target, ttl_val = "", ""
+                for ln in out.splitlines():
+                    parts = ln.split()
+                    if len(parts) >= 5 and parts[0].startswith("dispatch.") and parts[3] == "CNAME":
+                        ttl_val = parts[1]
+                        cname_target = parts[4].rstrip(".")
+                        break
+                is_mig = "hospital-b" in cname_target
+                if ok and cname_target:
+                    detail = f"dispatch → {cname_target} · TTL {ttl_val}s"
+                    badge = "Migrated" if is_mig else "Cached"
+                elif ok:
+                    detail = "HTTPclient (10.40.0.4:53) · cold cache"
+                    badge = "UP"
+                else:
+                    detail = "Unbound resolver (10.40.0.4:53) down"
+                    badge = "DOWN"
+                return {
+                    "name": "DNS Resolver",
+                    "port": 53,
+                    "detail": detail,
+                    "badge": badge,
+                    "kind": "warn" if is_mig else ("good" if ok else "bad"),
+                    "ok": ok,
+                }
+
+            async def check_tcp_incident():
+                probe_cmd = (
+                    "st=0; /lab/app/tcp-ctl.sh status >/dev/null 2>&1 && st=1; "
+                    "cnt=$(sqlite3 /lab/app/state/incidents.db 'SELECT COUNT(*) FROM incidents;' 2>/dev/null || echo 0); "
+                    "flt=''; [ -f /lab/app/state/fault_drop_before_ack ] && flt='DROP_ACK'; "
+                    "[ -f /lab/app/state/fault_delay_ack ] && flt='DELAY_ACK'; "
+                    "echo \"$st|$cnt|$flt\""
+                )
+                (_, w_out), (_, b_out) = await asyncio.gather(exec_in(web_n, probe_cmd), exec_in(h2_n, probe_cmd))
+                def parse(s):
+                    p = (s.strip().split("|") + ["0", "0", ""])[:3]
+                    return p[0] == "1", p[1] or "0", p[2]
+                w_up, w_cnt, w_flt = parse(w_out)
+                b_up, b_cnt, b_flt = parse(b_out)
+                if w_up and not b_up:
+                    return {
+                        "name": "TCP Incident",
+                        "port": 9100,
+                        "detail": f"WebServer (Primary) · {w_cnt} incidents" + (f" · Fault: {w_flt}" if w_flt else ""),
+                        "badge": f"ARMED" if w_flt else "Primary",
+                        "kind": "warn" if w_flt else "good",
+                        "ok": True,
+                    }
+                if b_up and not w_up:
+                    return {
+                        "name": "TCP Incident",
+                        "port": 9100,
+                        "detail": f"HTTPclientB (Backup) · {b_cnt} incidents" + (f" · Fault: {b_flt}" if b_flt else ""),
+                        "badge": "ARMED" if b_flt else "Backup",
+                        "kind": "warn",
+                        "ok": True,
+                    }
+                if w_up and b_up:
+                    return {
+                        "name": "TCP Incident",
+                        "port": 9100,
+                        "detail": f"BOTH WebServer ({w_cnt}) & HTTPclientB ({b_cnt}) running!",
+                        "badge": "Split",
+                        "kind": "warn",
+                        "ok": True,
+                    }
+                return {
+                    "name": "TCP Incident",
+                    "port": 9100,
+                    "detail": "No TCP server listening on WebServer or HTTPclientB",
+                    "badge": "DOWN",
+                    "kind": "bad",
+                    "ok": False,
+                }
+
+            async def check_udp(label, node):
+                cmd = (
+                    "st=0; /lab/app/udp-ctl.sh status >/dev/null 2>&1 && st=1; "
+                    "cnt=$(sqlite3 /lab/app/state/udp_receiver.db 'SELECT COUNT(*) FROM received_alerts;' 2>/dev/null || echo 0); "
+                    "flt=''; [ -f /lab/app/state/udp_fault_drop_first_inst ] && flt='DROP_INST'; "
+                    "[ -f /lab/app/state/udp_fault_drop_first_ack ] && flt='DROP_ACK'; "
+                    "[ -f /lab/app/state/udp_fault_delay_ack ] && flt='DELAY_ACK'; "
+                    "echo \"$st|$cnt|$flt\""
+                )
+                _, out = await exec_in(node, cmd)
+                p = (out.strip().split("|") + ["0", "0", ""])[:3]
+                up, cnt, flt = p[0] == "1", p[1] or "0", p[2]
+                return {
+                    "name": label,
+                    "port": 9200,
+                    "detail": (f"{node['name']} · {cnt} alerts" + (f" · Fault: {flt}" if flt else "")) if up else f"{node['name'] if node else label} stopped",
+                    "badge": "ARMED" if (up and flt) else ("UP" if up else "DOWN"),
+                    "kind": "warn" if (up and flt) else ("good" if up else "bad"),
+                    "ok": up,
+                }
+
+            async def check_ext_dnat():
+                rc, out = await exec_in(r3_n, "nft list chain ip nat PREROUTING 2>/dev/null")
+                ok = rc == 0 and "198.51.100.1" in out and "10.40.0.58" in out
+                return {
+                    "name": "External DNAT",
+                    "port": 9100,
+                    "detail": "R3 · 198.51.100.1:9100 → 10.40.0.58:9100" if ok else "R3 DNAT rule not active",
+                    "badge": "17.1 ON" if ok else "OFF",
+                    "kind": "good" if ok else "bad",
+                    "ok": ok,
+                }
+
+            return list(await asyncio.gather(
+                check_parent_dns(),
+                check_child_dns(),
+                check_resolver(),
+                check_tcp_incident(),
+                check_udp("UDP Hospital A", h1_n),
+                check_udp("UDP Hospital B", h2_n),
+                check_ext_dnat(),
+            ))
+
         targets = [n for n in nodes if n["status"] == "started" and n is not source and primary(n)]
-        checks = await asyncio.gather(*(loss(n) for n in targets),
-                                      *(service(n, c) for n in targets if n["name"] in SERVICES for c in clients),
-                                      return_exceptions=True)
-        self.data.update(probes=[r for r in checks[:len(targets)] if isinstance(r, dict)],
-                         services=[r for r in checks[len(targets):] if isinstance(r, dict)],
+        ping_results, svc_results = await asyncio.gather(
+            asyncio.gather(*(loss(n) for n in targets), return_exceptions=True),
+            p2_services(),
+        )
+        self.data.update(probes=[r for r in ping_results if isinstance(r, dict)],
+                         services=[r for r in svc_results if isinstance(r, dict)],
                          probe_time=time.time())
+
+    async def reset_lab(self):
+        """Restore clean demo baseline across routers, DNS, TCP, UDP, and R3 firewall."""
+        by_name = {n["name"]: n for n in self.data.get("nodes", []) if n["status"] == "started" and n["node_type"] == "docker"}
+        steps = [
+            ("R1", "ip link set eth0 up 2>/dev/null || true; ip link set eth1 up 2>/dev/null || true"),
+            ("R2", "ip link set eth0 up 2>/dev/null || true; ip link set eth1 up 2>/dev/null || true"),
+            ("R3", "ip link set eth0 up 2>/dev/null || true; ip link set eth1 up 2>/dev/null || true; nft -f /lab/saved-firewall.nft 2>/dev/null || true"),
+            ("WebServer", "/lab/dns/dns-ctl.sh start >/dev/null 2>&1 || true; /lab/dns/dns-ctl.sh switch-to-primary >/dev/null 2>&1 || true; /lab/dns/dns-ctl.sh ttl-reset >/dev/null 2>&1 || true; /lab/dns/dns-ctl.sh neg-del negtest >/dev/null 2>&1 || true; /lab/app/tcp-ctl.sh clear-faults >/dev/null 2>&1 || true; /lab/app/tcp-ctl.sh start >/dev/null 2>&1 || true"),
+            ("HTTPclientB", "/lab/dns/dns-ctl.sh start >/dev/null 2>&1 || true; /lab/app/tcp-ctl.sh clear-faults >/dev/null 2>&1 || true; /lab/app/tcp-ctl.sh stop >/dev/null 2>&1 || true; /lab/app/udp-ctl.sh clear-faults >/dev/null 2>&1 || true; /lab/app/udp-ctl.sh start >/dev/null 2>&1 || true"),
+            ("HTTPclient", "/lab/dns/dns-ctl.sh start >/dev/null 2>&1 || true; /lab/dns/dns-ctl.sh flush >/dev/null 2>&1 || true; /lab/app/udp-ctl.sh clear-faults >/dev/null 2>&1 || true; /lab/app/udp-ctl.sh start >/dev/null 2>&1 || true"),
+        ]
+        done = []
+        for name, cmd in steps:
+            node = by_name.get(name)
+            if node:
+                await command("docker", "exec", self.container(node), "sh", "-c", cmd, timeout=10)
+                done.append(name)
+        await self.sample()
+        await self.probe()
+        return {"ok": True, "restored": done}
 
     async def loop(self, task, interval):
         while True:
@@ -468,11 +653,19 @@ async def console(request):
         lab.consoles.discard(ident)
 
 
+async def reset_lab_handler(request):
+    if lab.data["status"] != "ready":
+        raise web.HTTPConflict(text="Open the GNS3 project first.")
+    result = await lab.reset_lab()
+    return web.json_response(result)
+
+
 app = web.Application(middlewares=[local_only], client_max_size=4096)
 app.cleanup_ctx.append(lab.context)
 app.add_routes([
     web.get("/", index), web.get("/api/status", status), web.post("/api/ping", ping),
     web.get("/api/packets", packet_list), web.post(r"/api/capture/{action:start|stop}", capture),
+    web.post("/api/reset-lab", reset_lab_handler),
     web.get("/ws/{node}", console),
 ])
 app.router.add_static("/assets", STATIC)

@@ -70,10 +70,10 @@
           </div>
         </article>
         <article class="stat stat-emerald">
-          <span class="stat-label">Services</span>
+          <span class="stat-label">P2 Services</span>
           <div class="stat-val">
             <strong id="services-ok">—</strong>
-            <small id="services-note">HTTP probes</small>
+            <small id="services-note">DNS · TCP · UDP</small>
           </div>
         </article>
         <article class="stat stat-coral">
@@ -110,10 +110,10 @@
 
           <section class="card services-card">
             <div class="card-head">
-              <h2>Service Checks</h2>
-              <span class="muted small-hint">Live probes</span>
+              <h2>Live P2 Services</h2>
+              <button id="reset-lab-btn" class="button mini" type="button" title="Restore links, DNS Primary, TCP/UDP, and clear armed faults">↺ Reset Lab</button>
             </div>
-            <div id="service-list" class="service-list"></div>
+            <div id="service-list" class="service-list" role="status" aria-live="polite"></div>
           </section>
         </div>
       </div>
@@ -265,5 +265,16 @@
       </div>
     </section>
   </main>
+
+  <dialog id="reset-dialog" class="modal-dialog" aria-labelledby="reset-dialog-title">
+    <form method="dialog">
+      <h3 id="reset-dialog-title">Reset Lab to Clean Baseline?</h3>
+      <p>Restores router links (R1–R3 / R2–R3), switches <code>dispatch.emergency.test</code> back to Primary, flushes DNS cache, clears all armed TCP/UDP faults, and restarts core services (persisted DB data is preserved).</p>
+      <div class="dialog-actions">
+        <button class="button" value="cancel" type="submit">Cancel</button>
+        <button class="button primary" id="reset-confirm" value="confirm" type="submit">Reset Now</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

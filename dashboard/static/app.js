@@ -137,7 +137,9 @@ function renderOverview() {
   const services = state.services || [];
   const okCount = services.filter(s => s.ok).length;
   $("services-ok").textContent = services.length ? okCount+" / "+services.length : "—";
-  $("services-note").textContent = services.length ? (okCount === services.length ? "All healthy" : "Check probes") : "Waiting…";
+  $("services-note").textContent = services.length
+    ? (okCount === services.length ? "All P2 services healthy" : "Check DNS / TCP / UDP")
+    : "DNS · TCP · UDP";
 
   const losses = state.probes.filter(p => p.loss != null);
   $("loss").textContent = losses.length ? (losses.reduce((sum,b) => sum+b.loss,0)/losses.length).toFixed(0)+"%" : "—";
@@ -146,13 +148,11 @@ function renderOverview() {
   $("graph-count").textContent = state.links.length+" links";
   graph("topology"); detail(); inventory();
 
-  $("service-list").innerHTML = ["WebServer","EXTpc"].map(name => {
-    const matches = services.filter(s => s.name === name);
-    if (!matches.length) return '<div class="service-item"><strong dir="ltr">'+name+'</strong>'+chip("Pending")+'</div>';
-    return matches.map(s => '<div class="service-item"><div dir="ltr"><strong>'+h(s.name+":"+s.port)+'</strong><small>'+
-      h(s.source+" → "+s.address)+(s.ms == null ? "" : " · "+h(s.ms)+" ms")+'</small></div>'+
-      chip(s.ok ? (s.http || "OK") : "Fail", s.ok ? "good" : "bad")+'</div>').join("");
-  }).join("");
+  $("service-list").innerHTML = services.length ? services.map(s =>
+    '<div class="service-item"><div dir="ltr"><strong>'+h(s.name)+'</strong><small>'+
+    h(s.detail || "")+'</small></div>'+
+    chip(s.badge || (s.ok ? "UP" : "DOWN"), s.kind || (s.ok ? "good" : "bad"))+'</div>'
+  ).join("") : empty("Probing DNS, TCP (:9100), UDP (:9200), and R3 DNAT…");
 }
 
 function portsHTML(n) {
@@ -308,6 +308,29 @@ document.addEventListener("DOMContentLoaded",() => {
   });
   $("refresh").onclick=update;
   $("node-search").oninput=inventory;
+  const resetBtn = $("reset-lab-btn"), resetDlg = $("reset-dialog");
+  if (resetBtn && resetDlg) {
+    resetBtn.onclick = () => resetDlg.showModal();
+    resetDlg.addEventListener("click", ev => {
+      if (ev.target === resetDlg) resetDlg.close("cancel");
+    });
+    resetDlg.addEventListener("close", async () => {
+      if (resetDlg.returnValue !== "confirm") return;
+      resetBtn.disabled = true;
+      resetBtn.textContent = "Resetting…";
+      try {
+        const res = await api("/api/reset-lab", {});
+        notice("Lab baseline restored (" + (res.restored || []).join(", ") + ").");
+        await update();
+        setTimeout(() => notice(""), 4500);
+      } catch (err) {
+        notice("Reset failed: " + err.message);
+      } finally {
+        resetBtn.disabled = false;
+        resetBtn.textContent = "↺ Reset Lab";
+      }
+    });
+  }
   document.addEventListener("click", event => {
     const pickButton=event.target.closest("[data-pick]"), terminalButton=event.target.closest("[data-console]");
     if (pickButton) pick(pickButton.dataset.pick);

@@ -569,3 +569,28 @@ td code { color: var(--accent-ink); font-size: 11px; }
   .nav[aria-current="page"] { border: 2px solid Highlight; }
   .stat { border-inline-start-width: 4px; }
 }
+
+.chip.warn {
+  background: light-dark(#fef3c7, rgba(245, 158, 11, 0.2));
+  color: light-dark(#92400e, #fcd34d);
+  border-color: light-dark(#f59e0b, rgba(245, 158, 11, 0.55));
+}
+
+.modal-dialog {
+  margin: auto;
+  max-inline-size: 420px;
+  inline-size: calc(100% - 32px);
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+.modal-dialog::backdrop {
+  background: rgba(12, 20, 24, 0.55);
+  backdrop-filter: blur(2px);
+}
+.modal-dialog h3 { margin: 0 0 8px; font-size: 15px; }
+.modal-dialog p { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }

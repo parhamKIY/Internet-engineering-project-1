@@ -91,7 +91,7 @@ function inspector(frame, previous, first) {
     ["Header / packet length",bytes(ip.header_bytes)+" / "+bytes(ip.packet_bytes)],["Protocol number",ip.protocol],
     ["Flags",ip.flags.join(", ") || "None"],["Fragment offset",bytes(ip.fragment_offset)],["DSCP / ECN",ip.dscp+" / "+ip.ecn],
   ]) : "";
-  const transport = fields(({HTTP:"TCP",RIP:"UDP",DNS:"UDP"})[frame.protocol] || frame.protocol, [
+  const transport = fields(({HTTP:"TCP",INCIDENT:"TCP",RIP:"UDP",DNS:"UDP",ALERT:"UDP"})[frame.protocol] || frame.protocol, [
     ["Source IP",frame.protocol === "ARP" ? frame.src : null],["Target IP",frame.protocol === "ARP" ? frame.dst : null],
     ["Opcode",t.opcode],["Sender MAC",t.sender_mac],["Target MAC",t.target_mac],
     ["Source port",t.src_port],["Destination port",t.dst_port],["Flags",t.flags?.join(", ") || (t.flags ? "None" : null)],
@@ -104,7 +104,12 @@ function inspector(frame, previous, first) {
     ["Version",app.version],["Command",app.command],["Route entries captured",app.entries],
     ["DNS Transaction",app.txid],["DNS Kind",app.kind],["Query Name",app.qname],["RCODE",app.rcode],
     ["Authoritative (AA)",app.authoritative == null ? null : (app.authoritative ? "Yes" : "No")],
-    ["Answers / Auth / Add",app.answers == null ? null : app.answers+" / "+app.authorities+" / "+app.additionals]]);
+    ["Answers / Auth / Add",app.answers == null ? null : app.answers+" / "+app.authorities+" / "+app.additionals],
+    ["Message Type",app.type],["Operation",app.operation],["Request ID",app.request_id],
+    ["Alert ID",app.alert_id],["Incident ID",app.incident_id],["Attempt",app.attempt],
+    ["Destination",app.destination],["Receiver",app.receiver],
+    ["Duplicate",app.duplicate == null ? null : (app.duplicate ? "Yes" : "No")],
+    ["Error Code",app.error_code],["Frames in segment",app.frames_in_segment],["Summary / Message",app.message]]);
   return summary+deltas+layer2+layer3+transport+application;
 }
 
@@ -138,8 +143,9 @@ function renderTrace() {
 
 function drawPackets() {
   const filter = $("protocol").value, query = $("packet-search").value.trim().toLowerCase();
-  const rows = captured.filter(e => (filter === "all" || filter === e.protocol || (filter === "TCP" && e.protocol === "HTTP") ||
-    (filter === "UDP" && (e.protocol === "RIP" || e.protocol === "DNS"))) &&
+  const rows = captured.filter(e => (filter === "all" || filter === e.protocol ||
+    (filter === "TCP" && (e.protocol === "HTTP" || e.protocol === "INCIDENT")) ||
+    (filter === "UDP" && (e.protocol === "RIP" || e.protocol === "DNS" || e.protocol === "ALERT"))) &&
     [e.src,e.dst,e.protocol,e.detail,linkName(e.link),e.src_mac,e.dst_mac,e.transport?.src_port,e.transport?.dst_port,
       e.transport?.flags?.join(" "),e.application?.status].some(v => String(v ?? "").toLowerCase().includes(query)))
     .sort((a,b) => b.time-a.time || b.id-a.id);

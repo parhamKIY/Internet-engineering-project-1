@@ -31,6 +31,8 @@ window.labGuide = n => {
     ["UDP Send alert -> Hospital B",'python3 /lab/app/udp_sender.py send --dest node.hospital-b.emergency.test --alert-id ALT-DEMO-B --incident-id INC-DEMO-1 --priority HIGH --instruction "Standby surgical team"'],
     ["UDP Concurrent batch (A + B)",'python3 /lab/app/udp_sender.py batch --alerts-json \'[{"alert_id":"ALT-B1","incident_id":"INC-DEMO-1","destination":"hospital-a.emergency.test","priority":"CRITICAL","instruction":"Batch alert A"},{"alert_id":"ALT-B2","incident_id":"INC-DEMO-1","destination":"node.hospital-b.emergency.test","priority":"HIGH","instruction":"Batch alert B"}]\''],
     ["UDP Sender logs","/lab/app/udp-ctl.sh sender-logs 20"],
+    ["Bonus 17.3/17.4: UDP Pending DB","python3 /lab/app/udp_sender.py pending --all"],
+    ["Bonus 17.3: Resume UNCONFIRMED UDP","python3 /lab/app/udp_sender.py resume"],
     ["Parent DNS status","/lab/dns/dns-ctl.sh status"],
     ["Direct Auth query (aa flag)","dig @10.40.0.58 dispatch.emergency.test +norecurse"],
     ["Direct Referral for Hospital B","dig @10.40.0.58 node.hospital-b.emergency.test +norecurse"],
@@ -70,6 +72,8 @@ window.labGuide = n => {
     ["Backup TCP Dump SQLite DB","/lab/app/tcp-ctl.sh dump-db"],
     ["Backup Admin: update -> IN_PROGRESS","python3 /lab/app/tcp_admin.py update --incident-id INC-MIG-1 --status IN_PROGRESS"],
     ["Backup UDP Send -> Hospital A",'python3 /lab/app/udp_sender.py send --dest hospital-a.emergency.test --alert-id ALT-MIG-1 --incident-id INC-MIG-1 --priority CRITICAL --instruction "Issued from Backup Command Center (Hospital B)"'],
+    ["Bonus 17.4: List migrated UDP pending","python3 /lab/app/udp_sender.py pending --all"],
+    ["Bonus 17.4: Resume migrated UDP alerts","python3 /lab/app/udp_sender.py resume"],
     ["UDP Receiver status & DB","/lab/app/udp-ctl.sh status && /lab/app/udp-ctl.sh dump-db"],
     ["Fault S9: Send spoofed wrong-endpoint ACK","python3 /lab/app/udp_fault_tester.py spoof-ack --target-host center.emergency.test --target-port 9205 --alert-id ALT-DEMO-A --claimed-receiver hospital-a.emergency.test"],
     ["Fault S10: Stop / Start UDP Receiver","/lab/app/udp-ctl.sh stop"],
@@ -77,6 +81,12 @@ window.labGuide = n => {
     ["Direct Child Auth query (aa)","dig @10.40.0.36 node.hospital-b.emergency.test +norecurse"],
     ["Stop / Start Child DNS (S14)","/lab/dns/dns-ctl.sh stop"],
     ["Resolve via Resolver","dig @10.40.0.4 dispatch.emergency.test"],
+  ];
+  if (n.name === "EXTpc") return [
+    ["Bonus 17.1: Resolve public.emergency.test","dig @198.51.100.1 public.emergency.test"],
+    ["Bonus 17.1: External TCP LIST via R3 DNAT","python3 /lab/app/tcp_client.py list --host public.emergency.test"],
+    ["Bonus 17.1: External TCP SUBMIT via R3 DNAT",'python3 /lab/app/tcp_client.py submit --host public.emergency.test --incident-id INC-EXT-DEMO --origin external-ems --category TRAUMA --priority HIGH --description "External ambulance report via R3 DNAT" --request-id req-ext-demo'],
+    ...linuxGuide.slice(0,3),
   ];
   return [...linuxGuide.slice(0,3),["Listening ports","ss -lntp"],["Ping command center","ping -c 4 10.40.0.58"]];
 };
