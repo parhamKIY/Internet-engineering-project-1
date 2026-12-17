@@ -44,10 +44,12 @@ def dexec(container: str, sh_cmd: str, check: bool = True) -> str:
 
 
 def transfer_db(src_container: str, dst_container: str) -> None:
-    """Stream /lab/app/state/incidents.db* cleanly from src_container to dst_container."""
+    """Stream /lab/app/state/incidents.db* (and udp_sender.db* for Bonus 17.4) cleanly."""
     dexec(src_container, "/lab/app/tcp-ctl.sh checkpoint-db", check=False)
+    dexec(src_container, "/lab/app/udp-ctl.sh sender-checkpoint-db", check=False)
     tar_out = ssh_run(
-        f"docker exec {src_container} sh -c 'cd /lab/app/state && tar -cf - incidents.db*'"
+        f"docker exec {src_container} sh -c "
+        "'cd /lab/app/state && files=\"\"; for f in incidents.db* udp_sender.db*; do [ -e \"$f\" ] && files=\"$files $f\"; done; tar -cf - $files'"
     ).stdout
     # Validate non-empty tar stream before wiping target WAL/SHM
     with tarfile.open(fileobj=io.BytesIO(tar_out), mode="r:*") as tf:
@@ -56,7 +58,7 @@ def transfer_db(src_container: str, dst_container: str) -> None:
             raise RuntimeError(f"Expected incidents.db in state archive from {src_container}, got {names}")
     ssh_run(
         f"docker exec -i {dst_container} sh -c "
-        "'mkdir -p /lab/app/state && rm -f /lab/app/state/incidents.db* && tar -xf - -C /lab/app/state'",
+        "'mkdir -p /lab/app/state && rm -f /lab/app/state/incidents.db* /lab/app/state/udp_sender.db* && tar -xf - -C /lab/app/state'",
         stdin_bytes=tar_out,
     )
     print(f"Transferred SQLite state ({', '.join(names)}) from {src_container} -> {dst_container}")

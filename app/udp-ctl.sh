@@ -7,6 +7,7 @@ STATE_DIR="$APP_DIR/state"
 LOG_DIR="$APP_DIR/logs"
 PID_FILE="/run/emergency-udp-receiver.pid"
 DB_FILE="$STATE_DIR/udp_receiver.db"
+SENDER_DB_FILE="$STATE_DIR/udp_sender.db"
 LOG_FILE="$LOG_DIR/udp_receiver.log"
 PORT="9200"
 
@@ -134,8 +135,24 @@ case "${1:-status}" in
     sender-logs)
         tail -n "${2:-30}" "$LOG_DIR/udp_sender.log" 2>/dev/null || echo "(no sender log yet)"
         ;;
+    sender-dump-db)
+        echo "=== sent_alerts ($HOST_SHORT) ==="
+        sqlite3 -header -column "$SENDER_DB_FILE" "SELECT alert_id, incident_id, destination, status, attempts_sent AS attempts, ack_duplicate AS dup_ack, updated_at FROM sent_alerts ORDER BY created_at;" 2>/dev/null || echo "(empty)"
+        ;;
+    sender-checkpoint-db)
+        if [ -f "$SENDER_DB_FILE" ]; then
+            sqlite3 "$SENDER_DB_FILE" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null 2>&1 || true
+            echo "Checkpointed $SENDER_DB_FILE."
+        else
+            echo "(no sender db)"
+        fi
+        ;;
+    sender-reset-db)
+        rm -f "$SENDER_DB_FILE" "${SENDER_DB_FILE}-wal" "${SENDER_DB_FILE}-shm"
+        echo "Reset UDP sender SQLite store ($SENDER_DB_FILE)."
+        ;;
     *)
-        echo "Usage: $0 {start|stop|restart|status|arm-drop-first-instruction|arm-drop-first-ack|arm-delay-ack [sec]|clear-faults|dump-db|reset-db|logs|sender-logs}"
+        echo "Usage: $0 {start|stop|restart|status|arm-drop-first-instruction|arm-drop-first-ack|arm-delay-ack [sec]|clear-faults|dump-db|reset-db|logs|sender-logs|sender-dump-db|sender-checkpoint-db|sender-reset-db}"
         exit 1
         ;;
 esac

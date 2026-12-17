@@ -28,7 +28,7 @@ if str(APP_DIR) not in sys.path:
 from protocol import MAX_MESSAGE_SIZE, encode_frame, encode_raw_frame, recv_one_frame  # noqa: E402
 from tcp_client import TcpIncidentClient  # noqa: E402
 from udp_protocol import decode_datagram, encode_datagram, make_instruction_ack, make_instruction_msg  # noqa: E402
-from udp_sender import AlertTask, ConcurrentUdpSender  # noqa: E402
+from udp_sender import AlertTask, ConcurrentUdpSender, SenderAlertStore  # noqa: E402
 
 
 def free_tcp_port() -> int:
@@ -545,6 +545,59 @@ class UdpProtocolIntegrationTests(unittest.TestCase):
                 "SELECT execution_count, duplicate_hits FROM received_alerts WHERE alert_id='ALT-L3'"
             ).fetchone()
             self.assertEqual(row, (1, 2))
+
+    def test_udp_sender_persistence_and_migration_resume(self) -> None:
+        """Bonus 17.3 (sender restart) & Bonus 17.4 (transfer udp_sender.db + dedup resume)."""
+        sender_db_primary = self.tmp / "primary_sender.db"
+        sender_db_backup = self.tmp / "backup_sender.db"
+
+        # Arm receiver to execute once and drop the first ACK
+        (self.state_a / "udp_fault_drop_first_ack").write_text("1", encoding="utf-8")
+        s1 = ConcurrentUdpSender(log_path=str(self.sender_log), db_path=str(sender_db_primary)).run_tasks([
+            AlertTask(
+                alert_id="ALT-MIG-PERSIST", incident_id="INC-M1", destination="localhost",
+                priority="CRITICAL", instruction="Prepare ER trauma team",
+                port=self.port_a, timeout=0.3, max_retries=1,
+            )
+        ])
+        self.assertEqual(s1["results"][0]["status"], "UNCONFIRMED")
+
+        # Verify persisted pending row on primary
+        st_p = SenderAlertStore(str(sender_db_primary))
+        pending_p = st_p.list_alerts(only_pending=True)
+        st_p.close()
+        self.assertEqual([r["alert_id"] for r in pending_p], ["ALT-MIG-PERSIST"])
+
+        # Simulate controlled migration: checkpoint & copy udp_sender.db to backup host
+        with sqlite3.connect(sender_db_primary) as c:
+            c.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        shutil.copy2(sender_db_primary, sender_db_backup)
+
+        # Resume on backup host using migrated DB -> CONFIRMED with ack_duplicate=True, execs stays 1!
+        st_b = SenderAlertStore(str(sender_db_backup))
+        rows_b = st_b.list_alerts(only_pending=True)
+        st_b.close()
+        self.assertEqual(len(rows_b), 1)
+        r = rows_b[0]
+        s2 = ConcurrentUdpSender(log_path=str(self.sender_log), db_path=str(sender_db_backup)).run_tasks([
+            AlertTask(
+                alert_id=r["alert_id"], incident_id=r["incident_id"], destination=r["destination"],
+                priority=r["priority"], instruction=r["instruction"],
+                port=int(r["port"]), timeout=0.5, max_retries=2,
+            )
+        ])
+        self.assertEqual(s2["results"][0]["status"], "CONFIRMED")
+        self.assertTrue(s2["results"][0]["ack_duplicate"])
+
+        st_b2 = SenderAlertStore(str(sender_db_backup))
+        self.assertEqual(st_b2.list_alerts(only_pending=True), [])
+        st_b2.close()
+
+        with sqlite3.connect(self.db_a) as conn:
+            row = conn.execute(
+                "SELECT execution_count, duplicate_hits FROM received_alerts WHERE alert_id='ALT-MIG-PERSIST'"
+            ).fetchone()
+            self.assertEqual(row, (1, 1))
 
 
 if __name__ == "__main__":

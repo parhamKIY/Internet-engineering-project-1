@@ -13,6 +13,7 @@ ns1             90  IN  A       10.40.0.58
 ; Core Hosts (A records with 90s TTL)
 center          90  IN  A       10.40.0.58
 hospital-a      90  IN  A       10.40.0.4
+public          90  IN  A       198.51.100.1
 
 ; Service CNAME Chain (30s TTL for independent TTL & migration tests)
 dispatch        30  IN  CNAME   center.emergency.test.
