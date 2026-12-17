@@ -18,6 +18,7 @@ Clients resolve all endpoints dynamically via the private DNS hierarchy (Caching
 | Parent Authoritative DNS (`emergency.test`) | `ns1.emergency.test` | **UDP & TCP / 53** | `WebServer` (`10.40.0.58`) |
 | Child Authoritative DNS (`hospital-b.emergency.test`) | `ns1.hospital-b.emergency.test` | **UDP & TCP / 53** | `HTTPclientB` (`10.40.0.36`) |
 | Caching DNS Resolver (Unbound) | *(configured in `/etc/resolv.conf`)* | **UDP & TCP / 53** | `HTTPclient` (`10.40.0.4`) |
+| External Public Entrypoint *(Bonus 17.1)* | `public.emergency.test` (`A → 198.51.100.1`) | **TCP / 9100** & **UDP / 53** (DNAT) | `R3` (`198.51.100.1`) → `WebServer` (`10.40.0.58:9100`) & Resolver (`10.40.0.4:53`) |
 
 ---
 
@@ -113,9 +114,9 @@ Implemented independently over `socket.SOCK_DGRAM` (`app/udp_protocol.py`, `app/
 
 ### 3.2 Concurrency, Timeout, Retry & ACK Validation (Sections 9.3–9.6)
 
-- Sender (`udp_sender.py`) uses a single non-blocking UDP socket in a `select.select()` event loop, tracking per-alert timers, attempt counters, and states independently.
+- Sender (`udp_sender.py`) uses a single non-blocking UDP socket in a `select.select()` event loop, tracking per-alert timers, attempt counters, and states independently, and persists every dispatched alert to SQLite WAL (`/lab/app/state/udp_sender.db`, Bonus 17.3 & 17.4).
 - On timeout (`--timeout`, default `2.0s`), sender retransmits `INSTRUCTION` with the **same `alert_id`** and incremented `attempt`, up to `--retries` (default `3`).
-- After `max_retries` without valid ACK, the alert becomes `UNCONFIRMED` (exit code `3` — explicitly *not* "definitely undelivered"). Re-running `udp_sender.py send --alert-id <SAME_ID>` performs a controlled restart.
+- After `max_retries` without valid ACK, the alert becomes `UNCONFIRMED` (exit code `3` — explicitly *not* "definitely undelivered") and remains persisted in `sent_alerts`. Running `udp_sender.py pending` inspects unresolved alerts, and `udp_sender.py resume [--alert-id <ID>]` resumes them with their **exact original `alert_id`** (both after a sender restart and after controlled service migration when `migrate_service.py` transfers `udp_sender.db*` to `HTTPclientB`).
 - Sender accepts an `INSTRUCTION_ACK` **only** if all 3 match:
   1. `alert_id` exists in active task map,
   2. UDP source IP equals the DNS-resolved IP of `task.destination`, and
@@ -156,3 +157,6 @@ Implemented independently over `socket.SOCK_DGRAM` (`app/udp_protocol.py`, `app/
 | UDP `alert_id` content conflict | `python3 /lab/app/udp_fault_tester.py conflict-alert --dest hospital-a.emergency.test --alert-id ALT-1 --incident-id INC-1 --instruction "TAMPERED"` |
 | DNS TTL / Negative Cache / Migration / Outage | On `WebServer`: `/lab/dns/dns-ctl.sh {ttl-cname-alt \| ttl-a-change \| neg-add \| switch-to-backup \| switch-to-primary \| stop}` |
 | Link failure (`R1–R3`) for RIPv2 failover | Disable both ends: `ip link set eth0 down` on `R1` and `R3` (restore with `up`) |
+| External DNAT access (`EXTpc`, Bonus 17.1) | From `EXTpc`: `python3 /lab/app/tcp_client.py submit --host public.emergency.test ...` (translated on `R3` via `/lab/saved-firewall.nft`) |
+| UDP pending alert resume (`Bonus 17.3/17.4`) | On active sender (`WebServer` or migrated `HTTPclientB`): `python3 /lab/app/udp_sender.py pending` and `python3 /lab/app/udp_sender.py resume` |
+| One-click clean presentation baseline | `python scripts/reset_lab.py` or `↺ Reset Lab` button in MedNet Ops dashboard (`POST /api/reset-lab`) |

@@ -1,0 +1,184 @@
+=== IE Project 2 Bonus Verification (VM=gns3@192.168.86.128, Project=30f952ba-b6bf-48a1-b4a3-ed3555a81f97) ===
+
+======================================================================
+BONUS 17.1: External Network Access via R3 DNAT (EXTpc -> WebServer)
+======================================================================
+--- R3 nftables ruleset BEFORE ---
+table ip nat {
+	chain PREROUTING {
+		type nat hook prerouting priority dstnat; policy accept;
+		iifname "eth3" ip daddr 198.51.100.1 tcp dport 9100 counter packets 0 bytes 0 dnat to 10.40.0.58:9100
+		iifname "eth3" ip daddr 198.51.100.1 udp dport 53 counter packets 0 bytes 0 dnat to 10.40.0.4:53
+	}
+
+	chain POSTROUTING {
+		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr 10.40.0.0/27 ip daddr 198.51.100.0/30 oifname "eth3" counter packets 0 bytes 0 snat to 198.51.100.1
+		ip saddr 10.40.0.32/28 ip daddr 198.51.100.0/30 oifname "eth3" counter packets 0 bytes 0 snat to 198.51.100.1
+		ip saddr 10.40.0.48/29 ip daddr 198.51.100.0/30 oifname "eth3" counter packets 0 bytes 0 snat to 198.51.100.1
+	}
+}
+EXTpc dig @198.51.100.1 public.emergency.test -> 198.51.100.1
+EXTpc TCP submit response:
+{
+  "outcome": "CONFIRMED",
+  "meta": {
+    "attempts": 1,
+    "resolved_ip": "198.51.100.1",
+    "request_id": "req-ext-171"
+  },
+  "response": {
+    "type": "ACK",
+    "request_id": "req-ext-171",
+    "operation": "SUBMIT",
+    "duplicate": false,
+    "message": "Incident INC-EXT-171 registered with status RECEIVED",
+    "data": {
+      "incident": {
+        "incident_id": "INC-EXT-171",
+        "origin": "EXTpc",
+        "category": "HAZMAT",
+        "priority": "CRITICAL",
+        "description": "External field report via R3 DNAT",
+        "status": "RECEIVED",
+        "note": "",
+        "created_at": "2026-12-17T19:40:47.563Z",
+        "updated_at": "2026-12-17T19:40:47.563Z"
+      }
+    },
+    "server_host": "WebServer",
+    "timestamp": "2026-12-17T19:40:47.563Z"
+  }
+}
+EXTpc TCP list incident_ids -> ['INC-101', 'INC-102', 'INC-201', 'INC-S2-B1', 'INC-S2-B2', 'INC-S2-A', 'INC-S3-1', 'INC-S3-2', 'INC-S3-3', 'INC-S3-4', 'INC-S4-UNC', 'INC-S4-AUTO', 'INC-S6-KILL', 'INC-S15', 'INC-CAP-B', 'INC-CAP-A', 'INC-CAP-C-1', 'INC-CAP-C-2', 'INC-CAP-C-3', 'INC-CAP-C-4', 'INC-EXT-171']
+--- R3 NAT conntrack entries (port 9100 / EXTpc) ---
+tcp      6 111 TIME_WAIT src=10.40.0.4 dst=198.51.100.2 sport=60868 dport=8080 src=198.51.100.2 dst=198.51.100.1 sport=8080 dport=60868 [ASSURED] mark=0 use=1
+tcp      6 39 TIME_WAIT src=10.40.0.4 dst=198.51.100.2 sport=54250 dport=8080 src=198.51.100.2 dst=198.51.100.1 sport=8080 dport=54250 [ASSURED] mark=0 use=1
+tcp      6 75 TIME_WAIT src=10.40.0.36 dst=198.51.100.2 sport=49802 dport=8080 src=198.51.100.2 dst=198.51.100.1 sport=8080 dport=49802 [ASSURED] mark=0 use=1
+tcp      6 75 TIME_WAIT src=10.40.0.4 dst=198.51.100.2 sport=55468 dport=8080 src=198.51.100.2 dst=198.51.100.1 sport=8080 dport=55468 [ASSURED] mark=0 use=1
+tcp      6 118 TIME_WAIT src=198.51.100.2 dst=198.51.100.1 sport=56796 dport=9100 src=10.40.0.58 dst=198.51.100.2 sport=9100 dport=56796 [ASSURED] mark=0 use=1
+tcp      6 51 TIME_WAIT src=10.40.0.36 dst=198.51.100.2 sport=46036 dport=8080 src=198.51.100.2 dst=198.51.100.1 sport=8080 dport=46036 [ASSURED] mark=0 use=1
+tcp      6 118 TIME_WAIT src=198.51.100.2 dst=198.51.100.1 sport=56782 dport=9100 src=10.40.0.58 dst=198.51.100.2 sport=9100 dport=56782 [ASSURED] mark=0 use=1
+tcp      6 39 TIME_WAIT src=10.40.0.36 dst=198.51.100.2 sport=36998 dport=8080 src=198.51.100.2 dst=198.51.100.1 sport=8080 dport=36998 [ASSURED] mark=0 use=1
+tcp      6 63 TIME_WAIT src=10.40.0.4 dst=198.51.100.2 sport=59974 dport=8080 src=198.51.100.2 dst=198.51.100.1 sport=8080 dport=59974 [ASSURED] mark=0 use=1
+tcp      6 99 TIME_WAIT src=10.40.0.4 dst=198.51.100.2 sport=35540 dport=8080 src=198.51.100.2 dst=198.51.100.1 sport=8080 dport=35540 [ASSURED] mark=0 use=1
+Internal HTTPclient TCP list incident_ids -> ['INC-101', 'INC-102', 'INC-201', 'INC-S2-B1', 'INC-S2-B2', 'INC-S2-A', 'INC-S3-1', 'INC-S3-2', 'INC-S3-3', 'INC-S3-4', 'INC-S4-UNC', 'INC-S4-AUTO', 'INC-S6-KILL', 'INC-S15', 'INC-CAP-B', 'INC-CAP-A', 'INC-CAP-C-1', 'INC-CAP-C-2', 'INC-CAP-C-3', 'INC-CAP-C-4', 'INC-EXT-171']
+--- R3 nftables ruleset AFTER (verify non-zero DNAT packet counters) ---
+table ip nat {
+	chain PREROUTING {
+		type nat hook prerouting priority dstnat; policy accept;
+		iifname "eth3" ip daddr 198.51.100.1 tcp dport 9100 counter packets 2 bytes 120 dnat to 10.40.0.58:9100
+		iifname "eth3" ip daddr 198.51.100.1 udp dport 53 counter packets 3 bytes 224 dnat to 10.40.0.4:53
+	}
+
+	chain POSTROUTING {
+		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr 10.40.0.0/27 ip daddr 198.51.100.0/30 oifname "eth3" counter packets 2 bytes 144 snat to 198.51.100.1
+		ip saddr 10.40.0.32/28 ip daddr 198.51.100.0/30 oifname "eth3" counter packets 1 bytes 60 snat to 198.51.100.1
+		ip saddr 10.40.0.48/29 ip daddr 198.51.100.0/30 oifname "eth3" counter packets 0 bytes 0 snat to 198.51.100.1
+	}
+}
+  [PCAP] Saved bonus17_1_extpc_dnat_outside.pcap (9285 bytes)
+  [PCAP] Saved bonus17_1_extpc_dnat_inside.pcap (15702 bytes)
+PASS: Bonus 17.1 verified (DNS + TCP DNAT + conntrack + dual-side PCAPs)!
+
+======================================================================
+BONUS 17.3 (Sender-Side): UDP Sender SQLite Persistence Across Restart
+======================================================================
+Initial send while Hospital A down -> status=UNCONFIRMED, attempts=2
+WebServer pending alerts persisted in SQLite -> count=1
+Fresh process resume -> status=CONFIRMED, ack_duplicate=False, attempts=1
+--- Hospital A receiver DB after Bonus 17.3 resume ---
+=== received_alerts (hospital-a.emergency.test) ===
+alert_id  incident_id  priority  execs  dups  first_seen_at           
+--------  -----------  --------  -----  ----  ------------------------
+ALT-B173  INC-EXT-171  HIGH      1      0     2026-12-17T19:41:06.215Z
+PASS: Bonus 17.3 sender persistence & restart resume verified!
+
+======================================================================
+BONUS 17.4: UDP Pending Alert Survival & Dedup Resume Across Migration
+======================================================================
+Pre-migration send on WebServer -> status=UNCONFIRMED, alert_id=ALT-B174
+Hospital A DB pre-migration (execs|dups) -> 1|0
+--- Executing controlled migration: WebServer -> HTTPclientB ---
+=== Controlled Migration: Command Center (WebServer) -> Hospital B (HTTPclientB) ===
+TCP Incident Server stopped gracefully (pid=651).
+TCP Incident Server stopped.
+Transferred SQLite state (incidents.db, udp_sender.db) from GNS3.WebServer.30f952ba-b6bf-48a1-b4a3-ed3555a81f97 -> GNS3.HTTPclientB.30f952ba-b6bf-48a1-b4a3-ed3555a81f97
+TCP Incident Server started on HTTPclientB:9100 (pid=948, db=/lab/app/state/incidents.db).
+TCP Incident Server RUNNING (pid=948) on HTTPclientB:9100
+LISTEN 0      64           0.0.0.0:9100      0.0.0.0:*    users:(("python3",pid=948,fd=6))
+zone emergency.test/IN: loaded serial 2026121102
+OK
+zone reload queued
+dispatch.emergency.test -> backup.hospital-b.emergency.test.
+Direct Authoritative answer (@10.40.0.58):
+backup.hospital-b.emergency.test.
+HTTPclientB migrated pending alerts -> count=1, ids=['ALT-B174']
+Post-migration resume from HTTPclientB (10.40.0.36) -> Hospital A (10.40.0.4):
+{
+  "alert_id": "ALT-B174",
+  "incident_id": "INC-EXT-171",
+  "destination": "hospital-a.emergency.test",
+  "resolved_ip": "10.40.0.4",
+  "priority": "CRITICAL",
+  "status": "CONFIRMED",
+  "attempts_sent": 1,
+  "ack_duplicate": true,
+  "late_ack_received": false,
+  "duplicate_acks_ignored": 0,
+  "invalid_acks_rejected": 0,
+  "error_detail": null,
+  "ack": {
+    "type": "INSTRUCTION_ACK",
+    "alert_id": "ALT-B174",
+    "incident_id": "INC-EXT-171",
+    "receiver": "hospital-a.emergency.test",
+    "receiver_host": "HTTPclient",
+    "status": "ACCEPTED",
+    "duplicate": true,
+    "message": "Duplicate instruction ALT-B174 recognized; ACK resent without re-execution",
+    "timestamp": "2026-12-17T19:41:33.968Z"
+  },
+  "events": [
+    "SEND_ATTEMPT_1",
+    "ACK_CONFIRMED_DUP"
+  ]
+}
+Hospital A DB post-migration resume (execs|dups) -> 1|1
+--- HTTPclientB sender DB after resume ---
+=== sent_alerts (HTTPclientB) ===
+alert_id  incident_id  destination                status     attempts  dup_ack  updated_at              
+--------  -----------  -------------------------  ---------  --------  -------  ------------------------
+ALT-B174  INC-EXT-171  hospital-a.emergency.test  CONFIRMED  1         1        2026-12-17T19:41:33.970Z
+--- Hospital A receiver DB after resume ---
+=== received_alerts (hospital-a.emergency.test) ===
+alert_id  incident_id  priority  execs  dups  first_seen_at           
+--------  -----------  --------  -----  ----  ------------------------
+ALT-B174  INC-EXT-171  CRITICAL  1      1     2026-12-17T19:41:13.715Z
+  [PCAP] Saved bonus17_4_udp_migration_resume.pcap (720 bytes)
+PASS: Bonus 17.4 verified (UDP pending state survived migration & resumed without duplicate execution)!
+
+--- Restoring Primary & Clean Presentation Baseline ---
+=== Controlled Restore: Hospital B (HTTPclientB) -> Command Center (WebServer) ===
+TCP Incident Server stopped gracefully (pid=948).
+TCP Incident Server started on WebServer:9100 (pid=981, db=/lab/app/state/incidents.db).
+TCP Incident Server RUNNING (pid=981) on WebServer:9100
+LISTEN 0      64           0.0.0.0:9100      0.0.0.0:*    users:(("python3",pid=981,fd=6))
+zone emergency.test/IN: loaded serial 2026121103
+OK
+zone reload queued
+dispatch.emergency.test -> center.emergency.test.
+Direct Authoritative answer (@10.40.0.58):
+center.emergency.test.
+10.40.0.58
+Resetting lab baseline on gns3@192.168.86.128 (project=30f952ba-b6bf-48a1-b4a3-ed3555a81f97)...
+[OK] R1
+  [OK] R2
+  [OK] R3
+  [OK] WebServer
+  [OK] HTTPclientB
+  [OK] HTTPclient
+Clean presentation baseline restored!
+
+ALL BONUS CHECKS (17.1 + 17.3 Sender + 17.4 Migration Resume) PASSED!

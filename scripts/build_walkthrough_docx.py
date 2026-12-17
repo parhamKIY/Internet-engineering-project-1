@@ -15,6 +15,7 @@ DNS_LOG = ROOT / "logs" / "phase1_dns_verification.log"
 TCP_LOG = ROOT / "logs" / "phase2_tcp_verification.log"
 UDP_LOG = ROOT / "logs" / "phase3_udp_verification.log"
 PHASE4_LOG = ROOT / "logs" / "phase4_migration_combined.log"
+BONUS_LOG = ROOT / "logs" / "phase5_bonus_verification.log"
 
 FONT_FA = "Vazirmatn"
 FONT_CODE = "Consolas"
@@ -348,6 +349,7 @@ def build_doc():
             ["مرحله ۲", "پروتکل و سرویس TCP مدیریت رخدادها + Framing + Idempotency + SQLite", "انجام و تست شد", "سوکت خالص TCP:9100 + SQLite WAL + تست ۸ سناریو + ۲ PCAP"],
             ["مرحله ۳", "سامانه مستقل ارسال و دریافت دستورالعمل اضطراری روی UDP (بخش ۹)", "انجام و تست شد", "UDP:9200 هم‌زمان + Dedup + ACK نامعتبر/تأخیردار + ۲ PCAP"],
             ["مرحله ۴", "انتقال کنترل‌شده سرویس، خرابی مسیر RIPv2، سناریوهای ترکیبی و تحویل نهایی", "انجام و تست شد", "migrate_service.py + verify_phase4.py + ۲ PCAP + مستندات پروتکل و Wireshark"],
+            ["بخش امتیازی و داشبورد", "بخش‌های امتیازی ۱۷.۱، ۱۷.۳، ۱۷.۴ + مانیتور زنده P2 و Reset Lab یک‌کلیکی", "انجام و تست شد", "R3 DNAT (EXTpc) + udp_sender.db + resume پس از انتقال + ۳ PCAP جدید + MedNet Ops P2"],
         ],
         col_widths_cm=[2.1, 6.2, 2.8, 6.9],
     )
@@ -1092,6 +1094,69 @@ python scripts/migrate_service.py to-primary --sync-back --flush-resolver""",
             (
                 "در سناریو ۱۳.۳ اگر تعداد تلاش‌های UDP پیش از همگرایی RIPv2 تمام شود چه می‌شود؟",
                 "فرستنده پس از اتمام max_retries وضعیت را UNCONFIRMED اعلام می‌کند (نه خطای قطعی). پس از همگرایی مسیر R1–R2–R3، ارسال مجدد کنترل‌شده با همان --alert-id قبلی انجام می‌شود؛ گیرنده در udp_receiver.db تشخیص تکراری می‌دهد و بدون اجرای دوباره (execution_count=1)، تأییدیه را با duplicate=true برمی‌گرداند.",
+            ),
+        ],
+        kind="qa",
+    )
+
+    # =========================================================================
+    # PHASE 5: BONUS EXTENSIONS (17.1, 17.3, 17.4) & LIVE P2 DASHBOARD
+    # =========================================================================
+    add_h1(doc, "بخش ۵ — قابلیت‌های امتیازی (۱۷.۱، ۱۷.۳، ۱۷.۴) و ارتقای داشبورد زنده MedNet Ops")
+    add_body(
+        doc,
+        "برای پوشش بخش‌های امتیازی سند پروژه (بخش ۱۷) و کاهش کامل ریسک خطای انسانی در ارائه زنده، دو ارتقای کلیدی انجام شد: "
+        "(۱) جایگزینی پایش قدیمی HTTP داشبورد با پایش زنده و غیرمزاحم تمام سرویس‌های پروژه دوم به همراه دکمه یک‌کلیکی Reset Lab و بازرس فریم‌های INCIDENT/ALERT؛ "
+        "(۲) پیاده‌سازی دسترسی شبکه خارجی از طریق DNAT روی روتر R3 (بخش ۱۷.۱) و ماندگاری کامل وضعیت فرستنده UDP در SQLite و بازیابی پس از انتقال سرویس به بیمارستان B بدون اجرای تکراری (بخش‌های ۱۷.۳ و ۱۷.۴).",
+    )
+
+    add_h2(doc, "۵.۱ خلاصه فایل‌ها و قابلیت‌های اضافه‌شده")
+    add_table(
+        doc,
+        ["فایل / مسیر", "نقش و پوشش بندهای IE_P2.pdf"],
+        [
+            ["dns/r3/saved-firewall.nft\ndns/parent/db.emergency.test", "قوانین ماندگار PREROUTING DNAT روی R3 (198.51.100.1:9100 → 10.40.0.58:9100 و 198.51.100.1:53/udp → 10.40.0.4:53) و رکورد A برای public.emergency.test (امتیازی ۱۷.۱)."],
+            ["scripts/deploy_bonus.py", "استقرار قواعد nftables روی R3 و کلاینت خالص TCP (protocol.py، tcp_client.py) به همراه nameserver 198.51.100.1 روی EXTpc."],
+            ["app/udp_sender.py\napp/udp-ctl.sh", "افزودن کلاس SenderAlertStore (جدول sent_alerts در /lab/app/state/udp_sender.db با WAL و synchronous=FULL) و زیرفرمان‌های pending و resume (امتیازی ۱۷.۳ و ۱۷.۴)."],
+            ["scripts/migrate_service.py", "توسعه انتقال دیتابیس برای checkpoint و کپی هم‌زمان udp_sender.db* در کنار incidents.db* هنگام مهاجرت سرویس به HTTPclientB (امتیازی ۱۷.۴)."],
+            ["scripts/verify_bonus.py", "راستی‌آزمایی خودکار ۱۷.۱ (با کپچر دوسویه eth3/eth2 روی R3 و جدول conntrack)، ۱۷.۳ فرستنده، و ۱۷.۴ مهاجرت + بازیابی UDP بدون اجرای تکراری."],
+            ["dashboard/server.py\ndashboard/static/*\nscripts/reset_lab.py", "پایش زنده ۷ سرویس P2 (با خوانش غیرمزاحم کش Unbound از unbound-control تا TTL/کش تست TA به‌هم نخورد)، نشانگر خطای مسلح‌شده، بازرس JSON برای INCIDENT/ALERT و دکمه Reset Lab."],
+        ],
+        col_widths_cm=[5.6, 12.4],
+        ltr_cols={0},
+    )
+
+    add_h2(doc, "۵.۲ دستورات اجرا و راستی‌آزمایی بخش‌های امتیازی و Reset Lab")
+    add_code_block(
+        doc,
+        "استقرار، راستی‌آزمایی زنده بخش‌های امتیازی و بازنشانی سریع وضعیت پایه ارائه:",
+        """python scripts/deploy_bonus.py
+python scripts/verify_bonus.py
+python scripts/reset_lab.py""",
+    )
+
+    if BONUS_LOG.is_file():
+        b_lines = BONUS_LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+        b_snippet = "\n".join(b_lines[:42])
+    else:
+        b_snippet = "(خروجی زنده پس از اجرای python scripts/verify_bonus.py در logs/phase5_bonus_verification.log ثبت می‌شود)"
+    add_code_block(doc, "گزیده خروجی واقعی بخش‌های امتیازی (logs/phase5_bonus_verification.log):", b_snippet)
+
+    add_callout(
+        doc,
+        "نکات کلیدی ارائه برای بخش‌های امتیازی ۱۷.۱، ۱۷.۳ و ۱۷.۴",
+        [
+            (
+                "در بخش ۱۷.۱ چطور مطمئن می‌شویم ارتباط EXTpc واقعاً از NAT/DNAT عبور کرده و تقلب روتینگ نشده؟",
+                "EXTpc در شبکه 198.51.100.0/30 است و تنها به IP عمومی 198.51.100.1 (نام public.emergency.test) وصل می‌شود. در کپچر سمت بیرون R3 (eth3) آدرس مقصد 198.51.100.1:9100 و در کپچر سمت داخل R3 (eth2) آدرس مقصد ترجمه‌شده 10.40.0.58:9100 دیده می‌شود؛ شمارنده بسته‌های nftables و جدول conntrack نیز ترجمه را ثابت می‌کنند.",
+            ),
+            (
+                "در بخش ۱۷.۴ پس از انتقال مرکز فرماندهی به HTTPclientB (آدرس 10.40.0.36)، چرا بیمارستان A پیام ازسرگرفته‌شده را دوباره اجرا نمی‌کند؟",
+                "زیرا وضعیت هشدار UNCONFIRMED (ALT-B174) همراه با همان alert_id اصلی داخل udp_sender.db به HTTPclientB منتقل شده است. وقتی HTTPclientB دستور udp_sender.py resume را می‌زند، گیرنده بیمارستان A در udp_receiver.db می‌بیند ALT-B174 قبلاً با همین هش محتوا اجرا شده (execution_count=1)، پس فقط duplicate_hits را به ۱ می‌رساند و ACK با duplicate=true برمی‌گرداند.",
+            ),
+            (
+                "آیا مانیتور زنده داشبورد MedNet Ops در تست‌های TTL و کش سرد DNS تداخل ایجاد می‌کند؟",
+                "خیر؛ برای DNS Resolver از فرمان مدیریتی unbound-control dump_cache استفاده کرده‌ایم که صرفاً حافظه کش فعلی و TTL باقی‌مانده را بدون ارسال هیچ کوئری DNS می‌خواند. بنابراین نه کش سرد گرم می‌شود و نه بسته‌ای در کپچر لینک‌ها تزریق می‌گردد.",
             ),
         ],
         kind="qa",

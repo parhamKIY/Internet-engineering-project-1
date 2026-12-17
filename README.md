@@ -21,7 +21,7 @@ Built directly atop the Project 1 triangular `RIPv2` backbone (`R1`, `R2`, `R3` 
 | **WebServer** (Command Center) | `10.40.0.58/29` (GW `10.40.0.57`) | Primary TCP Incident Server (`:9100`), UDP Instruction Sender (`udp_sender.py`), Parent Authoritative DNS (`emergency.test`, BIND9) |
 | **HTTPclient** (Hospital A) | `10.40.0.4/27` (GW `10.40.0.1`) | Hospital A TCP Client, UDP Instruction Receiver (`:9200`), Caching DNS Resolver (`10.40.0.4:53`, Unbound) |
 | **HTTPclientB** (Hospital B) | `10.40.0.36/28` (GW `10.40.0.33`) | Hospital B TCP Client, UDP Instruction Receiver (`:9200`), Child Authoritative DNS (`hospital-b.emergency.test`, BIND9), Backup TCP Service Host (`:9100`) |
-| **EXTpc** (External Network) | `198.51.100.2/30` (GW `198.51.100.1`) | Simulated external network behind `R3` NAT/PAT (`nftables`) |
+| **EXTpc** (External Network) | `198.51.100.2/30` (GW `198.51.100.1`) | External pure-socket TCP client accessing `public.emergency.test:9100` via `R3` `nftables` DNAT *(Bonus 17.1)* |
 | **R1 / R2 / R3** | `10.40.0.64/30`, `.68/30`, `.72/30` | Triangular `RIPv2` routers (`R1–R3` direct `eth0↔eth0`, `R2–R3` `eth0↔eth1`, `R1–R2` `eth1↔eth1`) |
 
 ### Hierarchical Private DNS (`emergency.test`)
@@ -74,17 +74,20 @@ python -m unittest discover -s tests -v
 python scripts/deploy_dns.py
 python scripts/deploy_tcp.py
 python scripts/deploy_udp.py
+python scripts/deploy_bonus.py    # R3 External DNAT + EXTpc client (Bonus 17.1)
 
 # Run automated verification suites
 python scripts/verify_dns.py      # Scenarios 11-14 + TTL + Negative Caching
 python scripts/verify_tcp.py      # Scenarios 1-6, 15, 17
 python scripts/verify_udp.py      # Scenarios 7-10 + S17 independence
-python scripts/verify_phase4.py   # Scenarios 12, 13.1-13.3, 16 + Bonus 17.3
+python scripts/verify_phase4.py   # Scenarios 12, 13.1-13.3, 16 + Bonus 17.3 (Receiver)
+python scripts/verify_bonus.py    # Bonus 17.1 (R3 DNAT), 17.3 (Sender), 17.4 (Migration Resume)
 
-# Manual controlled migration helper (Section 12)
+# Manual controlled migration & 1-command presentation reset
 python scripts/migrate_service.py to-backup
 python scripts/migrate_service.py status
 python scripts/migrate_service.py to-primary --sync-back --flush-resolver
+python scripts/reset_lab.py       # Restore clean presentation baseline (links, DNS, TCP/UDP, faults)
 ```
 
 ---
@@ -117,3 +120,14 @@ python scripts/migrate_service.py to-primary --sync-back --flush-resolver
 | 22 | Combined Scenarios (13.1–13.3) | ✅ Implemented & Verified | S13.1 (`R1–R3` cut+retry), S13.2 (migration+stale DNS), S13.3 (UDP+link cut) (`scenario16_13_1_13_3_rip_failover.pcap`) |
 | 23 | Packet Analysis (Wireshark) | ✅ Documented (`WIRESHARK_ANALYSIS.md`) | All 13 Section 14 rows mapped to PCAPs & display filters |
 | 24 | Evaluator Controlled Faults | ✅ Implemented & Verified | `tcp-ctl.sh`, `udp-ctl.sh`, `dns-ctl.sh`, `*_fault_tester.py`, `tests/` |
+
+---
+
+## 5. Bonus Extensions (Section 17) & MedNet Ops Live Presentation Console
+
+| Bonus / Feature | Status | Implementation & Evidence |
+|---|---|---|
+| **17.1 External Network Access via `R3` NAT/DNAT** | ✅ Implemented & Verified | Persistent `nftables` `PREROUTING` DNAT in `dns/r3/saved-firewall.nft` (`198.51.100.1:9100 → 10.40.0.58:9100` & `198.51.100.1:53/udp → 10.40.0.4:53`), `public.emergency.test` (`A 198.51.100.1`), pure-socket TCP client on `EXTpc` (`198.51.100.2`), dual-side PCAPs (`captures/bonus17_1_extpc_dnat_outside.pcap` & `inside.pcap`) + `conntrack` proof (`logs/phase5_bonus_verification.log`) |
+| **17.3 UDP Sender & Receiver Persistent State** | ✅ Implemented & Verified | SQLite WAL (`synchronous=FULL`) on both Hospital receivers (`/lab/app/state/udp_receiver.db`) and Command Center sender (`/lab/app/state/udp_sender.db`, `udp_sender.py pending` & `resume`) |
+| **17.4 UDP Pending Alert Recovery Across Migration** | ✅ Implemented & Verified | `scripts/migrate_service.py` checkpoints and transfers `udp_sender.db*` alongside `incidents.db*`; `HTTPclientB` resumes pre-migration `UNCONFIRMED` alerts with original `alert_id` while Hospital A deduplicates cleanly (`execution_count=1`, `ack_duplicate=true`, `captures/bonus17_4_udp_migration_resume.pcap`) |
+| **MedNet Ops Live P2 Monitor & 1-Click Reset Lab** | ✅ Implemented & Verified | Live passive monitoring of Parent/Child DNS, Unbound cache TTL (`unbound-control`), active TCP Primary/Backup + SQLite count + armed fault badges, UDP Hospital A/B receivers, R3 External DNAT status, decoded `INCIDENT`/`ALERT` Frame Inspector, and 1-click `↺ Reset Lab` (`POST /api/reset-lab` / `scripts/reset_lab.py`) |
