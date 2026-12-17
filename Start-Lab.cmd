@@ -13,6 +13,8 @@ echo [2/4] Ensuring GNS3 VM is running...
 call "%~dp0Start-GNS3-VM.cmd"
 if not %ERRORLEVEL%==0 goto fail_pause
 
+if "%GNS3_VM_IP%"=="" for /f "usebackq tokens=1,* delims==" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\find-env.ps1" -DefaultVmUser "%GNS3_VM_USER%"`) do if "%%A"=="GNS3_VM_IP" set "GNS3_VM_IP=%%B"
+
 echo [3/4] Checking GNS3 VM compute state...
 ssh -o BatchMode=yes -o ConnectTimeout=5 %GNS3_VM_USER%@%GNS3_VM_IP% "test -x /home/gns3/ie-p1-dashboard/reset-vm.sh && /home/gns3/ie-p1-dashboard/reset-vm.sh" 2>nul
 if not %ERRORLEVEL%==0 echo [3/4] SSH reset skipped ^(key auth not configured or script not installed yet^), continuing...
@@ -23,7 +25,7 @@ set /a WAIT_VM+=1
 curl.exe --noproxy "*" -sf --max-time 2 "http://%GNS3_VM_IP%:80/v2/version" >nul 2>&1
 if %ERRORLEVEL%==0 goto launch_gui
 if %WAIT_VM% GEQ 15 goto fail_pause
-timeout /t 1 /nobreak >nul
+ping -n 2 127.0.0.1 >nul
 goto wait_vm_clean
 
 :launch_gui

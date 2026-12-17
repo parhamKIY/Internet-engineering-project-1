@@ -39,7 +39,8 @@ def _auto_detect_vm_ip() -> str:
             if u:
                 headers["Authorization"] = "Basic " + base64.b64encode(f"{u}:{p}".encode()).decode()
         req = urllib.request.Request("http://127.0.0.1:3080/v2/computes", headers=headers)
-        with urllib.request.urlopen(req, timeout=2) as resp:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=2) as resp:
             for c in json.loads(resp.read().decode()):
                 h = (c.get("host") or "").strip()
                 if h and h not in ("127.0.0.1", "localhost"):

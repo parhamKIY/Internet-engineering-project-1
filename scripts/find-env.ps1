@@ -13,6 +13,33 @@ function First-Existing($paths) {
     return ""
 }
 
+function Find-IpFromVmwareLeases($macColon) {
+    if (-not $macColon) { return "" }
+    $leaseFiles = @(
+        "C:\ProgramData\VMware\vmnetdhcp.leases",
+        "C:\ProgramData\VMware\vmnetdhcp.leases~"
+    )
+    $target = $macColon.Trim().ToLower()
+    $bestIp = ""
+    foreach ($lf in $leaseFiles) {
+        if (-not (Test-Path $lf)) { continue }
+        $curIp = ""
+        foreach ($line in Get-Content $lf) {
+            if ($line -match '^\s*lease\s+(\d+\.\d+\.\d+\.\d+)\s*\{') {
+                $curIp = $Matches[1]
+            } elseif ($curIp -and $line -match 'hardware\s+ethernet\s+([0-9a-fA-F:]+);') {
+                if ($Matches[1].ToLower() -eq $target) {
+                    $bestIp = $curIp
+                }
+            } elseif ($line -match '^\s*\}') {
+                $curIp = ""
+            }
+        }
+        if ($bestIp) { return $bestIp }
+    }
+    return ""
+}
+
 # 1. Auto-detect vmrun.exe (VMware Workstation)
 $vmrunCmd = (Get-Command vmrun.exe -ErrorAction SilentlyContinue).Source
 $vmrun = First-Existing @(
@@ -45,21 +72,36 @@ if (Test-Path $invPath) {
 }
 $vmx = First-Existing $vmxCandidates
 
-# 3. Resolve GNS3 VM IP (prefer explicit DefaultVmIp; else vmrun getGuestIPAddress; else VMX MAC->ARP; else gns3_controller.ini)
-$vmIp = $DefaultVmIp
+# Extract VMX MAC address once (used for ARP and VMware DHCP lease lookup)
+$vmxMac = ""
+if ($vmx -and (Test-Path $vmx)) {
+    $macLine = Get-Content $vmx | Select-String '^ethernet0\.(?:generatedAddress|address)\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if ($macLine) { $vmxMac = $macLine.Matches[0].Groups[1].Value.Trim() }
+}
+
+# 3. Resolve GNS3 VM IP:
+#    (a) explicit DefaultVmIp in lab-config.cmd
+#    (b) vmrun getGuestIPAddress (when VM is running with VMware Tools)
+#    (c) ARP neighbor table matching VMX MAC
+#    (d) VMware vmnetdhcp.leases matching VMX MAC (works offline & without VMware Tools)
+#    (e) GNS3 gns3_controller.ini remote compute IP
+$vmIp = $DefaultVmIp.Trim()
 if ((-not $vmIp) -and $vmrun -and $vmx) {
     $guestIp = (& $vmrun getGuestIPAddress $vmx 2>$null | Select-Object -First 1)
     if ($guestIp -match '^\d{1,3}(\.\d{1,3}){3}$') {
         $vmIp = $guestIp.Trim()
     }
 }
-if ((-not $vmIp) -and $vmx -and (Test-Path $vmx)) {
-    $macLine = Get-Content $vmx | Select-String '^ethernet0\.generatedAddress\s*=\s*"([^"]+)"' | Select-Object -First 1
-    if ($macLine) {
-        $macDash = ($macLine.Matches[0].Groups[1].Value.Trim() -replace ':', '-').ToUpper()
-        $neigh = Get-NetNeighbor -AddressFamily IPv4 | Where-Object { $_.LinkLayerAddress -eq $macDash -and $_.IPAddress -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
-        if ($neigh) { $vmIp = $neigh.IPAddress }
-    }
+if ((-not $vmIp) -and $vmxMac) {
+    $macDash = ($vmxMac -replace ':', '-').ToUpper()
+    $neigh = Get-NetNeighbor -AddressFamily IPv4 | Where-Object {
+        $_.LinkLayerAddress -eq $macDash -and $_.IPAddress -match '^\d+\.\d+\.\d+\.\d+$' -and $_.State -ne 'Unreachable'
+    } | Select-Object -First 1
+    if ($neigh) { $vmIp = $neigh.IPAddress }
+}
+if ((-not $vmIp) -and $vmxMac) {
+    $leaseIp = Find-IpFromVmwareLeases $vmxMac
+    if ($leaseIp) { $vmIp = $leaseIp }
 }
 $ctrlIni = Join-Path $env:APPDATA "GNS3\2.2\gns3_controller.ini"
 if ((-not $vmIp) -and (Test-Path $ctrlIni)) {

@@ -26,11 +26,9 @@ echo [VM] Detecting GNS3 VM guest IP address...
 set /a IP_TRIES=0
 :wait_ip_loop
 set /a IP_TRIES+=1
-for /f "usebackq delims=" %%I in (`"%VMRUN%" getGuestIPAddress "%VMX%" 2^>nul`) do (
-    echo %%I | findstr /R "^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$" >nul && set "GNS3_VM_IP=%%I"
-)
+for /f "usebackq tokens=1,* delims==" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\find-env.ps1" -DefaultVmUser "%GNS3_VM_USER%"`) do if "%%A"=="GNS3_VM_IP" set "GNS3_VM_IP=%%B"
 if not "%GNS3_VM_IP%"=="" goto wait_api
-if %IP_TRIES% GEQ 45 goto missing_ip
+if %IP_TRIES% GEQ 30 goto missing_ip
 ping -n 3 127.0.0.1 >nul
 goto wait_ip_loop
 

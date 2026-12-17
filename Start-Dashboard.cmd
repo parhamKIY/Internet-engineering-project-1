@@ -7,6 +7,8 @@ for /f "usebackq tokens=1,* delims==" %%A in (`powershell -NoProfile -ExecutionP
 call "%~dp0Start-GNS3-VM.cmd"
 if not %ERRORLEVEL%==0 goto fail_pause
 
+if "%GNS3_VM_IP%"=="" for /f "usebackq tokens=1,* delims==" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\find-env.ps1" -DefaultVmUser "%GNS3_VM_USER%"`) do if "%%A"=="GNS3_VM_IP" set "GNS3_VM_IP=%%B"
+
 powershell -NoProfile -Command "try { $c = New-Object System.Net.Sockets.TcpClient; $ar = $c.BeginConnect('127.0.0.1', 3080, $null, $null); if ($ar.AsyncWaitHandle.WaitOne(1500)) { $c.EndConnect($ar); $c.Close(); exit 0 } } catch {} exit 1"
 if not %ERRORLEVEL%==0 goto no_gns3
 
