@@ -32,3 +32,8 @@ Thumbs.db
 # Ignore stray logs except curated verification logs
 *.log
 !logs/*.log
+
+# Personal Word study guides & local DOCX generator scripts (keep GitHub repo clean)
+*.docx
+scripts/build_*docx*.py
+scripts/build_presentation_report.py

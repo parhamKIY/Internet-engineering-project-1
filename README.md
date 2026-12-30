@@ -6,7 +6,6 @@ A fault-tolerant distributed emergency management system built with **pure TCP &
 
 - [Protocol Specification (Section 18)](PROTOCOL_SPEC.md)
 - [Wireshark Packet Analysis Guide (Section 14)](WIRESHARK_ANALYSIS.md)
-- [Persian Technical Walkthrough (Phases 0–4, Word)](IE_P2_Walkthrough_FA.docx)
 - [Assignment Specification (Persian PDF)](IE_P2.pdf)
 - [Teammate Handoff & Runbook (Persian)](HANDOFF.md)
 
@@ -40,7 +39,7 @@ dns/            BIND9 parent & child zone configs + Unbound resolver config + ct
 dashboard/      MedNet Ops web dashboard with live packet decoder (DNS, INCIDENT, ALERT, RIP) and node quick-commands
 docker/         Dockerfile.linux (monet-ie-linux:2 image with bind9, unbound, dig, sqlite3, tcpdump)
 lab/            Portable GNS3 project (IE-P2-Lab.gns3project)
-scripts/        Auto-discovery, deployment, verification (DNS/TCP/UDP/Phase 4), migration, and walkthrough builder
+scripts/        Auto-discovery, deployment, verification (DNS/TCP/UDP/Phase 4/Bonus), migration, and lab reset helpers
 tests/          Local loopback real-socket integration test suite (no GNS3 VM required)
 captures/       Wireshark .pcap evidence files for evaluation scenarios
 logs/           Captured verification run transcripts
