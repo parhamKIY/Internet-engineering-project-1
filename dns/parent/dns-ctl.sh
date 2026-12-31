@@ -74,6 +74,7 @@ case "${1:-status}" in
         bump_serial
         reload_zone
         ;;
+    # === [IE_P2 Sec 12.2 & 13.2] DNS Service Migration Switch (dispatch CNAME -> Backup / Primary) ===
     switch-to-backup)
         sed -i 's/^dispatch[[:space:]]\+30[[:space:]]\+IN[[:space:]]\+CNAME.*/dispatch        30  IN  CNAME   backup.hospital-b.emergency.test./' "$ZONE"
         bump_serial
@@ -86,6 +87,9 @@ case "${1:-status}" in
         reload_zone
         echo "dispatch.emergency.test -> center.emergency.test."
         ;;
+    # === [/IE_P2 Sec 12.2 & 13.2] ===
+
+    # === [IE_P2 Sec 5.6 & 11.12] Independent TTL Experiment Hooks (CNAME=30s vs A=90s) ===
     ttl-cname-alt)
         sed -i 's/^ttl-alias[[:space:]]\+30[[:space:]]\+IN[[:space:]]\+CNAME.*/ttl-alias       30  IN  CNAME   ttl-alt.emergency.test./' "$ZONE"
         bump_serial
@@ -106,6 +110,9 @@ case "${1:-status}" in
         reload_zone
         echo "TTL test records reset (ttl-alias -> ttl-target -> 10.40.0.58)"
         ;;
+    # === [/IE_P2 Sec 5.6 & 11.12] ===
+
+    # === [IE_P2 Sec 5.7 & 11.13] Negative Caching Test Hooks (add/remove record after NXDOMAIN) ===
     neg-add)
         NAME="${2:-negtest}"
         IP="${3:-10.40.0.60}"
@@ -124,6 +131,7 @@ case "${1:-status}" in
         reload_zone
         echo "Removed ${NAME}.emergency.test"
         ;;
+    # === [/IE_P2 Sec 5.7 & 11.13] ===
     *)
         echo "Usage: $0 {start|stop|restart|status|reload|switch-to-backup|switch-to-primary|ttl-cname-alt|ttl-a-change [ip]|ttl-reset|neg-add [name] [ip]|neg-del [name]}"
         exit 1

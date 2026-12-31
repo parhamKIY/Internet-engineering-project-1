@@ -22,22 +22,24 @@ import struct
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-DEFAULT_SERVICE_HOST = "dispatch.emergency.test"
+# === [IE_P2 Sec 5.5, 6.2, 6.3, 6.5 & 7.2] Service Name, Framing Limits & Incident State Machine ===
+DEFAULT_SERVICE_HOST = "dispatch.emergency.test"  # Sec 5.5: fixed DNS service name (no static IP)
 DEFAULT_TCP_PORT = 9100
 
-HEADER_FMT = ">I"
+HEADER_FMT = ">I"          # Sec 7.2: 4-byte big-endian unsigned length prefix
 HEADER_SIZE = struct.calcsize(HEADER_FMT)
-MAX_MESSAGE_SIZE = 1_048_576  # 1 MiB — comfortably fits LIST responses while preventing abuse
+MAX_MESSAGE_SIZE = 1_048_576  # Sec 7.2: 1 MiB max frame limit to prevent OOM/abuse
 
-VALID_OPERATIONS = frozenset({"SUBMIT", "GET_STATUS", "UPDATE", "LIST"})
-VALID_PRIORITIES = frozenset({"LOW", "MEDIUM", "HIGH", "CRITICAL"})
-VALID_STATUSES = frozenset({"RECEIVED", "IN_PROGRESS", "RESOLVED"})
-ALLOWED_TRANSITIONS = {
+VALID_OPERATIONS = frozenset({"SUBMIT", "GET_STATUS", "UPDATE", "LIST"})  # Sec 6.3
+VALID_PRIORITIES = frozenset({"LOW", "MEDIUM", "HIGH", "CRITICAL"})        # Sec 6.2
+VALID_STATUSES = frozenset({"RECEIVED", "IN_PROGRESS", "RESOLVED"})        # Sec 6.2
+ALLOWED_TRANSITIONS = {                                                    # Sec 6.2: strict linear flow
     "RECEIVED": "IN_PROGRESS",
     "IN_PROGRESS": "RESOLVED",
 }
 
-ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")             # Sec 6.4: ID format guard
+# === [/IE_P2 Sec 5.5, 6.2, 6.3, 6.5 & 7.2] ===
 
 
 class FramingError(Exception):
@@ -63,6 +65,7 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+# === [IE_P2 Sec 7.2 & 7.3] TCP Message Framing (Length-Prefixed Encoder & Per-Connection FrameBuffer) ===
 def encode_frame(obj: Dict[str, Any]) -> bytes:
     """Serialize a dict as a 4-byte length-prefixed UTF-8 JSON frame."""
     body = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -148,6 +151,7 @@ def recv_one_frame(sock: socket.socket, max_size: int = MAX_MESSAGE_SIZE) -> Opt
     if not isinstance(obj, dict):
         raise ProtocolError("INVALID_JSON", "Top-level JSON value must be an object")
     return obj
+# === [/IE_P2 Sec 7.2 & 7.3] ===
 
 
 def _require_nonempty_str(d: Dict[str, Any], key: str, max_len: int = 256, request_id: Optional[str] = None) -> str:
@@ -171,6 +175,7 @@ def _require_id(d: Dict[str, Any], key: str, request_id: Optional[str] = None) -
     return val
 
 
+# === [IE_P2 Sec 6.2, 6.3, 6.4 & 6.5] Request Schema & Operation Validation ===
 def parse_and_validate_request(raw_body: bytes) -> Tuple[str, str, Dict[str, Any]]:
     """Parse a framed payload and strictly validate operation, request_id, and payload schema.
 
@@ -262,8 +267,10 @@ def parse_and_validate_request(raw_body: bytes) -> Tuple[str, str, Dict[str, Any
             raise ProtocolError("INVALID_FIELDS", f"Invalid status filter {st!r}", request_id)
         norm_list["status"] = st
     return op, request_id, norm_list
+# === [/IE_P2 Sec 6.2, 6.3, 6.4 & 6.5] ===
 
 
+# === [IE_P2 Sec 7.6] Canonical SHA-256 Payload Hash for Duplicate/Conflict Detection ===
 def canonical_payload_hash(operation: str, normalized_payload: Dict[str, Any]) -> str:
     """Deterministic SHA-256 fingerprint of an operation + normalized payload for conflict checks."""
     canonical = json.dumps(
@@ -273,8 +280,10 @@ def canonical_payload_hash(operation: str, normalized_payload: Dict[str, Any]) -
         separators=(",", ":"),
     ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
+# === [/IE_P2 Sec 7.6] ===
 
 
+# === [IE_P2 Sec 6.3, 6.5 & 7.4] Application-Layer ACK & ERROR Response Builders ===
 def make_ack(
     request_id: str,
     operation: str,
@@ -309,3 +318,4 @@ def make_error(
         "server_host": server_host,
         "timestamp": utc_now_iso(),
     }
+# === [/IE_P2 Sec 6.3, 6.5 & 7.4] ===

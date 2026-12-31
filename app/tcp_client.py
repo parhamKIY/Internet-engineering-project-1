@@ -66,10 +66,12 @@ class TcpIncidentClient:
         self.retry_delay = retry_delay
         self.log_path = log_path
 
+    # === [IE_P2 Sec 5.5] DNS-Only Host Resolution (zero hardcoded IP addresses) ===
     def resolve_host(self) -> str:
         """Resolve service hostname via OS DNS (/etc/resolv.conf -> 10.40.0.4)."""
         infos = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_STREAM)
         return infos[0][4][0]
+    # === [/IE_P2 Sec 5.5] ===
 
     def connect_to_ip(self, ip: str) -> socket.socket:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -106,6 +108,7 @@ class TcpIncidentClient:
             )
         return resp
 
+    # === [IE_P2 Sec 7.4, 7.5 & 10.1] Application ACK Verification & Bounded Retry Loop ===
     def execute(self, request: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]], Dict[str, Any]]:
         """Send a request with bounded retries preserving the exact request_id.
 
@@ -236,6 +239,7 @@ class TcpIncidentClient:
             "request_id": req_id,
             "last_error": last_error,
         }
+    # === [/IE_P2 Sec 7.4, 7.5 & 10.1] ===
 
 
 def make_request_id(prefix: str) -> str:
@@ -332,6 +336,7 @@ def main() -> None:
         log_path=args.log,
     )
 
+    # === [IE_P2 Sec 11.15] Scenario 15 Helper: Hold Existing TCP Socket Open Across DNS Outage ===
     if args.cmd == "hold-session":
         sock, ip = client.open_connection()
         try:
@@ -366,6 +371,7 @@ def main() -> None:
         finally:
             sock.close()
         sys.exit(0)
+    # === [/IE_P2 Sec 11.15] ===
 
     if args.cmd == "submit":
         req_id = args.request_id or make_request_id("req-sub")

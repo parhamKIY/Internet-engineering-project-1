@@ -15,11 +15,13 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Tuple
 
+# === [IE_P2 Sec 9.1] Independent UDP Service Port, Size Limit & Validation Schema ===
 DEFAULT_UDP_PORT = 9200
 MAX_DATAGRAM_SIZE = 8192
 
 VALID_UDP_PRIORITIES = frozenset({"LOW", "MEDIUM", "HIGH", "CRITICAL"})
 ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+# === [/IE_P2 Sec 9.1] ===
 
 
 class UdpProtocolError(Exception):
@@ -68,6 +70,7 @@ def _req_id(d: Dict[str, Any], key: str, alert_id: str | None = None) -> str:
     return v
 
 
+# === [IE_P2 Sec 9.1] INSTRUCTION Required Fields Validation (6 mandatory fields) ===
 def validate_instruction(msg: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
     """Validate incoming INSTRUCTION datagram. Returns (alert_id, normalized_fields)."""
     mtype = msg.get("type")
@@ -94,14 +97,18 @@ def validate_instruction(msg: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
         "instruction": instruction,
     }
     return alert_id, norm
+# === [/IE_P2 Sec 9.1] ===
 
 
+# === [IE_P2 Sec 9.4] Canonical Instruction Hash for Duplicate/Conflict Detection ===
 def instruction_hash(norm: Dict[str, Any]) -> str:
     """Deterministic SHA-256 over immutable instruction semantics (excludes attempt/timestamp)."""
     canonical = json.dumps(norm, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
+# === [/IE_P2 Sec 9.4] ===
 
 
+# === [IE_P2 Sec 9.1 & 9.2] UDP INSTRUCTION, INSTRUCTION_ACK & INSTRUCTION_ERROR Builders ===
 def make_instruction_msg(
     alert_id: str,
     incident_id: str,
@@ -164,3 +171,4 @@ def make_instruction_error(
         "message": message,
         "timestamp": utc_now_iso(),
     }
+# === [/IE_P2 Sec 9.1 & 9.2] ===

@@ -1,3 +1,4 @@
+; === [IE_P2 Sec 5.2 & 5.7] Parent Zone SOA & Negative Caching TTL (30s minimum) ===
 $TTL 90
 @       IN  SOA ns1.emergency.test. admin.emergency.test. (
                     2026121101  ; Serial
@@ -5,25 +6,32 @@ $TTL 90
                     60          ; Retry
                     1200        ; Expire
                     30 )        ; Negative Cache TTL (30s for Section 5.7 testing)
+; === [/IE_P2 Sec 5.2 & 5.7] ===
 
-; Parent Authoritative Name Server
+; === [IE_P2 Sec 5.2] Parent Authoritative Name Server & Core Host A Records (90s TTL) ===
 @               90  IN  NS      ns1.emergency.test.
 ns1             90  IN  A       10.40.0.58
 
-; Core Hosts (A records with 90s TTL)
 center          90  IN  A       10.40.0.58
 hospital-a      90  IN  A       10.40.0.4
-public          90  IN  A       198.51.100.1
+; === [/IE_P2 Sec 5.2] ===
 
-; Service CNAME Chain (30s TTL for independent TTL & migration tests)
+; === [IE_P2 Sec 17.1] Bonus External Access Public Endpoint (R3 WAN IP) ===
+public          90  IN  A       198.51.100.1
+; === [/IE_P2 Sec 17.1] ===
+
+; === [IE_P2 Sec 5.2, 5.5 & 12.2] Service CNAME Chain (30s TTL for Migration & Name Indirection) ===
 dispatch        30  IN  CNAME   center.emergency.test.
 reports         30  IN  CNAME   dispatch.emergency.test.
+; === [/IE_P2 Sec 5.2, 5.5 & 12.2] ===
 
-; Real Delegation for Hospital B Subdomain + Glue Record
+; === [IE_P2 Sec 5.1, 5.2 & 11.11] Real DNS Delegation to Hospital B + Glue A Record ===
 hospital-b      90  IN  NS      ns1.hospital-b.emergency.test.
 ns1.hospital-b  90  IN  A       10.40.0.36
+; === [/IE_P2 Sec 5.1, 5.2 & 11.11] ===
 
-; Independent Test Records for Section 5.6 (TTL CNAME=30s vs A=90s)
+; === [IE_P2 Sec 5.6 & 11.12] Independent TTL Test Records (CNAME=30s vs A=90s) ===
 ttl-target      90  IN  A       10.40.0.58
 ttl-alt         90  IN  A       10.40.0.4
 ttl-alias       30  IN  CNAME   ttl-target.emergency.test.
+; === [/IE_P2 Sec 5.6 & 11.12] ===

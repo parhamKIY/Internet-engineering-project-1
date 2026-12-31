@@ -32,6 +32,7 @@ def resolve_udp(host: str, port: int) -> str:
     return socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)[0][4][0]
 
 
+# === [IE_P2 Sec 9.5, 10.3 & 11.9] Scenario 9: Inject Spoofed / Wrong-Endpoint / Wrong-ID ACK ===
 def cmd_spoof_ack(args: argparse.Namespace) -> int:
     ip = resolve_udp(args.target_host, args.target_port)
     ack = make_instruction_ack(
@@ -52,8 +53,10 @@ def cmd_spoof_ack(args: argparse.Namespace) -> int:
     finally:
         sock.close()
     return 0
+# === [/IE_P2 Sec 9.5, 10.3 & 11.9] ===
 
 
+# === [IE_P2 Sec 9.4 & 10.3] Send Conflicting Instruction Reusing Existing alert_id ===
 def cmd_conflict_alert(args: argparse.Namespace) -> int:
     ip = resolve_udp(args.dest, args.port)
     msg = make_instruction_msg(
@@ -75,6 +78,7 @@ def cmd_conflict_alert(args: argparse.Namespace) -> int:
         return 0 if resp.get("type") == "INSTRUCTION_ERROR" and resp.get("error_code") == "ALERT_ID_CONFLICT" else 1
     finally:
         sock.close()
+# === [/IE_P2 Sec 9.4 & 10.3] ===
 
 
 def main() -> None:

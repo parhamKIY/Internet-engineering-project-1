@@ -19,6 +19,7 @@ if SCRIPT_DIR not in sys.path:
 from tcp_client import TcpIncidentClient, add_common_flags, make_request_id, print_result
 
 
+# === [IE_P2 Sec 5.5, 6.2 & 6.3] Command Center Admin CLI (UPDATE / GET_STATUS / LIST via DNS) ===
 def main() -> None:
     parser = argparse.ArgumentParser(description="Command Center Admin CLI (TCP Incident Management)")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -77,6 +78,7 @@ def main() -> None:
 
     outcome, resp, meta = client.execute(request)
     sys.exit(print_result(outcome, resp, meta, args.json))
+# === [/IE_P2 Sec 5.5, 6.2 & 6.3] ===
 
 
 if __name__ == "__main__":

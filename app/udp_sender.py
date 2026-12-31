@@ -81,6 +81,7 @@ class AlertTask:
     events: List[str] = field(default_factory=list)
 
 
+# === [IE_P2 Sec 17.3 & 17.4] Bonus: Persistent UDP Sender State Store (Restart & Migration Resume) ===
 class SenderAlertStore:
     """SQLite persistent state for dispatched UDP alerts (Bonus 17.3 & 17.4).
 
@@ -181,6 +182,7 @@ class SenderAlertStore:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY created_at ASC"
         return [dict(r) for r in self._conn.execute(sql, params).fetchall()]
+# === [/IE_P2 Sec 17.3 & 17.4] ===
 
 
 class ConcurrentUdpSender:
@@ -198,10 +200,13 @@ class ConcurrentUdpSender:
         self.sender_host = socket.gethostname()
         self.invalid_unknown_acks: List[Dict[str, Any]] = []
 
+    # === [IE_P2 Sec 5.5] DNS-Only Destination Resolution (no hardcoded hospital IPs) ===
     def _resolve(self, host: str, port: int) -> str:
         infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)
         return infos[0][4][0]
+    # === [/IE_P2 Sec 5.5] ===
 
+    # === [IE_P2 Sec 9.3, 9.6 & 10.1] Non-Blocking select() Loop for Concurrent Alerts & Bounded Retries ===
     def run_tasks(self, tasks: List[AlertTask]) -> Dict[str, Any]:
         store: Optional[SenderAlertStore] = SenderAlertStore(self.db_path) if self.db_path else None
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -359,7 +364,9 @@ class ConcurrentUdpSender:
             invalid_unknown_count=len(self.invalid_unknown_acks),
         )
         return summary
+    # === [/IE_P2 Sec 9.3, 9.6 & 10.1] ===
 
+    # === [IE_P2 Sec 9.1 & 9.3] Single Attempt Transmission Preserving alert_id ===
     def _send_attempt(self, sock: socket.socket, task: AlertTask, now: float) -> None:
         task.attempts_sent += 1
         task.status = "IN_FLIGHT"
@@ -398,7 +405,9 @@ class ConcurrentUdpSender:
                 detail=str(exc),
             )
         task.next_deadline = now + task.timeout
+    # === [/IE_P2 Sec 9.1 & 9.3] ===
 
+    # === [IE_P2 Sec 9.5 & 11.9] 3-Layer ACK Validation (ID, Endpoint/IP, Duplicate & Late ACK) ===
     def _process_incoming(self, raw: bytes, addr: tuple[str, int], by_id: Dict[str, AlertTask]) -> None:
         from_ip, from_port = addr
         peer = f"{from_ip}:{from_port}"
@@ -490,6 +499,7 @@ class ConcurrentUdpSender:
                 attempts=task.attempts_sent,
                 duplicate=task.ack_duplicate,
             )
+    # === [/IE_P2 Sec 9.5 & 11.9] ===
 
 
 def print_summary(summary: Dict[str, Any], as_json: bool) -> int:

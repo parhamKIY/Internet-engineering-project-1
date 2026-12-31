@@ -41,6 +41,7 @@ from protocol import (
 from storage import IncidentStore
 
 
+# === [IE_P2 Sec 10.2] Structured JSON-Lines Event Logging ===
 class StructuredLogger:
     def __init__(self, log_path: str):
         self.log_path = log_path
@@ -56,8 +57,10 @@ class StructuredLogger:
                 fh.write(line + "\n")
                 fh.flush()
             print(line, flush=True)
+# === [/IE_P2 Sec 10.2] ===
 
 
+# === [IE_P2 Sec 10.3 & 11.4] Controlled Fault-Injection Triggers (drop-before-ack & delay-ack) ===
 class FaultController:
     """File-based one-shot fault triggers under state_dir for deterministic TA demos."""
 
@@ -88,6 +91,7 @@ class FaultController:
                 except Exception:
                     return 0.0
             return 0.0
+# === [/IE_P2 Sec 10.3 & 11.4] ===
 
 
 class IncidentTcpServer:
@@ -121,6 +125,7 @@ class IncidentTcpServer:
     def stop(self) -> None:
         self._stop_event.set()
 
+    # === [IE_P2 Sec 6.1 & 7.1] Pure TCP Socket Listener & Multi-Client Concurrent Accept Loop ===
     def serve_forever(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -164,7 +169,9 @@ class IncidentTcpServer:
                 pass
             self.store.close()
             self.logger.log("SERVER_STOP", server=self.server_name, pid=os.getpid())
+    # === [/IE_P2 Sec 6.1 & 7.1] ===
 
+    # === [IE_P2 Sec 7.4, 10.3 & 11.4] Hard TCP RST Simulation (Drop After Commit, Before App ACK) ===
     def _hard_reset_socket(self, conn: socket.socket) -> None:
         """Abort TCP connection immediately with RST (simulates sudden drop before ACK)."""
         try:
@@ -175,7 +182,9 @@ class IncidentTcpServer:
             conn.close()
         except OSError:
             pass
+    # === [/IE_P2 Sec 7.4, 10.3 & 11.4] ===
 
+    # === [IE_P2 Sec 6.3 & 7.6] Operation Dispatch (SUBMIT / UPDATE / GET_STATUS / LIST) ===
     def _dispatch_request(
         self, raw_body: bytes, conn_id: int, peer: str
     ) -> tuple[Dict[str, Any], bool, bool]:
@@ -263,7 +272,9 @@ class IncidentTcpServer:
                 detail=str(exc),
             )
             return make_error(req_id, "INTERNAL_ERROR", "Internal server error", self.server_name), False, False
+    # === [/IE_P2 Sec 6.3 & 7.6] ===
 
+    # === [IE_P2 Sec 7.1, 7.2, 7.3, 7.4 & 10.1] Per-Client Independent Stream, Framing & App ACK Loop ===
     def _handle_client(self, conn: socket.socket, addr: tuple[str, int], conn_id: int) -> None:
         peer = f"{addr[0]}:{addr[1]}"
         conn.settimeout(self.client_timeout)
@@ -380,6 +391,7 @@ class IncidentTcpServer:
                 except OSError:
                     pass
             self.logger.log("DISCONNECT", conn_id=conn_id, peer=peer, hard_reset=hard_closed)
+    # === [/IE_P2 Sec 7.1, 7.2, 7.3, 7.4 & 10.1] ===
 
 
 def parse_args() -> argparse.Namespace:

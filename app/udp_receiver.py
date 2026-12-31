@@ -45,6 +45,7 @@ from udp_protocol import (
 )
 
 
+# === [IE_P2 Sec 10.2] Structured JSON-Lines Logging for UDP Receiver ===
 class UdpLogger:
     def __init__(self, log_path: str):
         self.log_path = log_path
@@ -60,8 +61,10 @@ class UdpLogger:
                 fh.write(line + "\n")
                 fh.flush()
             print(line, flush=True)
+# === [/IE_P2 Sec 10.2] ===
 
 
+# === [IE_P2 Sec 9.4 & 17.3] Persistent SQLite Deduplication & Exactly-Once Execution Store ===
 class AlertDedupStore:
     """SQLite-backed deduplication + execution counter store (survives restarts cleanly)."""
 
@@ -151,8 +154,10 @@ class AlertDedupStore:
                 raise
             finally:
                 cur.close()
+# === [/IE_P2 Sec 9.4 & 17.3] ===
 
 
+# === [IE_P2 Sec 10.3, 11.7, 11.8 & 11.9] Controlled One-Shot UDP Receiver Fault Triggers ===
 class UdpFaultHooks:
     def __init__(self, state_dir: str):
         self._lock = threading.Lock()
@@ -191,6 +196,7 @@ class UdpFaultHooks:
                 except Exception:
                     return 0.0
             return 0.0
+# === [/IE_P2 Sec 10.3, 11.7, 11.8 & 11.9] ===
 
 
 class UdpInstructionReceiver:
@@ -239,6 +245,7 @@ class UdpInstructionReceiver:
         except OSError as exc:
             self.logger.log("SEND_ERROR", alert_id=ack_obj.get("alert_id"), detail=str(exc))
 
+    # === [IE_P2 Sec 9.1] Independent Pure-Socket UDP Listener (SOCK_DGRAM :9200) ===
     def serve_forever(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -273,7 +280,9 @@ class UdpInstructionReceiver:
                 pass
             self.store.close()
             self.logger.log("UDP_RECEIVER_STOP", receiver=self.receiver_name, pid=os.getpid())
+    # === [/IE_P2 Sec 9.1] ===
 
+    # === [IE_P2 Sec 9.2, 9.4 & 10.3] Datagram Validation, Deduplication, Fault Hooks & ACK Reply ===
     def _handle_datagram(self, data: bytes, addr: Tuple[str, int]) -> None:
         peer = f"{addr[0]}:{addr[1]}"
         try:
@@ -402,6 +411,7 @@ class UdpInstructionReceiver:
             duplicate=is_dup,
             attempt=attempt,
         )
+    # === [/IE_P2 Sec 9.2, 9.4 & 10.3] ===
 
 
 def parse_args() -> argparse.Namespace:

@@ -46,6 +46,7 @@ def connect_dns(host: str, port: int, timeout: float = 8.0) -> tuple[socket.sock
     return sock, ip
 
 
+# === [IE_P2 Sec 7.2, 7.3, 10.3 & 11.2] Scenario 2: Fragmented/Partial Frame Held Open Concurrently ===
 def cmd_partial_hold(args: argparse.Namespace) -> int:
     req = {
         "type": "SUBMIT",
@@ -82,8 +83,10 @@ def cmd_partial_hold(args: argparse.Namespace) -> int:
         return 0 if (resp and resp.get("type") == "ACK") else 1
     finally:
         sock.close()
+# === [/IE_P2 Sec 7.2, 7.3, 10.3 & 11.2] ===
 
 
+# === [IE_P2 Sec 7.2 & 10.3] Incomplete Frame Followed by EOF (must NOT commit) ===
 def cmd_incomplete_eof(args: argparse.Namespace) -> int:
     req = {
         "type": "SUBMIT",
@@ -106,8 +109,10 @@ def cmd_incomplete_eof(args: argparse.Namespace) -> int:
         sock.close()
     print(f"INCOMPLETE_EOF_SENT ip={ip} sent={cut}/{len(raw)} inc={args.incident_id}", flush=True)
     return 0
+# === [/IE_P2 Sec 7.2 & 10.3] ===
 
 
+# === [IE_P2 Sec 7.2, 10.3 & 11.3] Scenario 3: Coalesced, Split-Boundary & Invalid-Between-Valid Frames ===
 def cmd_coalesced(args: argparse.Namespace) -> int:
     prefix = args.prefix
     m1 = {
@@ -215,8 +220,10 @@ def cmd_coalesced(args: argparse.Namespace) -> int:
         return 0 if ok else 1
     finally:
         sock.close()
+# === [/IE_P2 Sec 7.2, 10.3 & 11.3] ===
 
 
+# === [IE_P2 Sec 7.2 & 10.3] Oversize Frame Header (> MAX_MESSAGE_SIZE -> single-conn close) ===
 def cmd_oversize_frame(args: argparse.Namespace) -> int:
     sock, ip = connect_dns(args.host, args.port, timeout=5.0)
     try:
@@ -230,8 +237,10 @@ def cmd_oversize_frame(args: argparse.Namespace) -> int:
         return 0 if (resp and resp.get("error_code") == "FRAME_TOO_LARGE" and len(tail) == 0) else 1
     finally:
         sock.close()
+# === [/IE_P2 Sec 7.2 & 10.3] ===
 
 
+# === [IE_P2 Sec 7.6 & 11.5] Scenario 5: Concurrent Duplicate Request Race Test ===
 def cmd_concurrent_dup(args: argparse.Namespace) -> int:
     if args.op == "UPDATE":
         req = {
@@ -283,8 +292,10 @@ def cmd_concurrent_dup(args: argparse.Namespace) -> int:
     ok = types == ["ACK", "ACK"] and sorted(dups) == [False, True]
     print(f"CONCURRENT_DUP_OK={ok}")
     return 0 if ok else 1
+# === [/IE_P2 Sec 7.6 & 11.5] ===
 
 
+# === [IE_P2 Sec 6.3, 10.3 & 11.1] Invalid Fields / Unknown Type / Bad ID / Missing Incident Suite ===
 def cmd_invalid_suite(args: argparse.Namespace) -> int:
     cases = [
         ("missing_fields", {"type": "SUBMIT", "request_id": "req-inv-1", "payload": {"incident_id": "INC-BAD"}}),
@@ -308,6 +319,7 @@ def cmd_invalid_suite(args: argparse.Namespace) -> int:
         return 0 if ok else 1
     finally:
         sock.close()
+# === [/IE_P2 Sec 6.3, 10.3 & 11.1] ===
 
 
 def main() -> None:

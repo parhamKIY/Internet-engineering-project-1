@@ -45,6 +45,7 @@ class IncidentStore:
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 
+    # === [IE_P2 Sec 8.1 & 8.2] Persistent Crash-Safe SQLite Schema (WAL + synchronous=FULL) ===
     def _init_schema(self) -> None:
         with self._lock:
             cur = self._conn.cursor()
@@ -75,6 +76,7 @@ class IncidentStore:
                 """
             )
             cur.close()
+    # === [/IE_P2 Sec 8.1 & 8.2] ===
 
     def close(self) -> None:
         with self._lock:
@@ -94,6 +96,7 @@ class IncidentStore:
             "updated_at": row["updated_at"],
         }
 
+    # === [IE_P2 Sec 7.6] Duplicate Detection & Request-ID Conflict Guard (Idempotency) ===
     def _check_existing_request(
         self, cur: sqlite3.Cursor, request_id: str, payload_hash: str
     ) -> Optional[Dict[str, Any]]:
@@ -119,7 +122,9 @@ class IncidentStore:
         cached["duplicate"] = True
         cached["server_host"] = self.server_host
         return cached
+    # === [/IE_P2 Sec 7.6] ===
 
+    # === [IE_P2 Sec 6.2, 6.4, 7.1, 7.6 & 8.1] Atomic SUBMIT Transaction (incidents + processed_requests) ===
     def submit(self, request_id: str, payload: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         """Submit a new incident atomically. Returns (ack_dict, is_duplicate)."""
         p_hash = canonical_payload_hash("SUBMIT", payload)
@@ -203,7 +208,9 @@ class IncidentStore:
                 raise
             finally:
                 cur.close()
+    # === [/IE_P2 Sec 6.2, 6.4, 7.1, 7.6 & 8.1] ===
 
+    # === [IE_P2 Sec 6.2, 7.6 & 8.1] Atomic UPDATE State Transition (RECEIVED -> IN_PROGRESS -> RESOLVED) ===
     def update_status(self, request_id: str, payload: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         """Update an incident's status atomically following RECEIVED -> IN_PROGRESS -> RESOLVED."""
         p_hash = canonical_payload_hash("UPDATE", payload)
@@ -282,7 +289,9 @@ class IncidentStore:
                 raise
             finally:
                 cur.close()
+    # === [/IE_P2 Sec 6.2, 7.6 & 8.1] ===
 
+    # === [IE_P2 Sec 6.3] Read Operations (GET_STATUS & LIST) ===
     def get_status(self, request_id: str, incident_id: str) -> Dict[str, Any]:
         with self._lock:
             cur = self._conn.cursor()
@@ -334,3 +343,4 @@ class IncidentStore:
             server_host=self.server_host,
             duplicate=False,
         )
+    # === [/IE_P2 Sec 6.3] ===

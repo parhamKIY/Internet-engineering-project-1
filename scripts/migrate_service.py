@@ -43,6 +43,7 @@ def dexec(container: str, sh_cmd: str, check: bool = True) -> str:
     return (res.stdout + res.stderr).decode("utf-8", errors="replace").strip()
 
 
+# === [IE_P2 Sec 12.1 & 17.4] SQLite WAL Checkpoint & Atomic State Transfer (TCP + UDP Sender DBs) ===
 def transfer_db(src_container: str, dst_container: str) -> None:
     """Stream /lab/app/state/incidents.db* (and udp_sender.db* for Bonus 17.4) cleanly."""
     dexec(src_container, "/lab/app/tcp-ctl.sh checkpoint-db", check=False)
@@ -62,8 +63,10 @@ def transfer_db(src_container: str, dst_container: str) -> None:
         stdin_bytes=tar_out,
     )
     print(f"Transferred SQLite state ({', '.join(names)}) from {src_container} -> {dst_container}")
+# === [/IE_P2 Sec 12.1 & 17.4] ===
 
 
+# === [IE_P2 Sec 12.1, 12.2 & 13.2] Controlled Migration: Stop Primary -> Transfer DB -> Start Backup -> Switch DNS ===
 def cmd_to_backup(_args: argparse.Namespace) -> int:
     print("=== Controlled Migration: Command Center (WebServer) -> Hospital B (HTTPclientB) ===")
     print(dexec(C_WEB, "/lab/app/tcp-ctl.sh stop"))
@@ -74,8 +77,10 @@ def cmd_to_backup(_args: argparse.Namespace) -> int:
     print("Direct Authoritative answer (@10.40.0.58):")
     print(dexec(C_H1, "dig +short @10.40.0.58 dispatch.emergency.test"))
     return 0
+# === [/IE_P2 Sec 12.1, 12.2 & 13.2] ===
 
 
+# === [IE_P2 Sec 12.1 & 12.2] Controlled Failback to Command Center (WebServer) ===
 def cmd_to_primary(args: argparse.Namespace) -> int:
     print("=== Controlled Restore: Hospital B (HTTPclientB) -> Command Center (WebServer) ===")
     print(dexec(C_H2, "/lab/app/tcp-ctl.sh stop", check=False))
@@ -89,6 +94,7 @@ def cmd_to_primary(args: argparse.Namespace) -> int:
     print("Direct Authoritative answer (@10.40.0.58):")
     print(dexec(C_H1, "dig +short @10.40.0.58 dispatch.emergency.test"))
     return 0
+# === [/IE_P2 Sec 12.1 & 12.2] ===
 
 
 def cmd_status(_args: argparse.Namespace) -> int:
