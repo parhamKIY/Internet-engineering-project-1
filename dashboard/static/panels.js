@@ -2,7 +2,7 @@
 
 let captured = [], sequence = 0, captureInfo = {}, activeFrame = null, inspectedFrame = null;
 let trace = [], packetBusy = false, captureBusy = false, captureRevision = 0;
-let term = null, fitter = null, session = null, queuedCommand = null, staged = false;
+let term = null, fitter = null, session = null, queuedCommand = null, pasteTimer = null, resizeTimer = null;
 
 const bytes = value => value == null ? null : value + " B";
 const clock = (time, decimals = 3) => new Date(time * 1000).toLocaleTimeString("en-GB",
@@ -215,8 +215,14 @@ async function sendCapture(action) {
 }
 
 function syncGuideButtons(n) {
-  const canStage = !!n && isUp(n) && !staged && !queuedCommand;
+  const canStage = !!n && isUp(n);
   $("guide-list").querySelectorAll("[data-copy]").forEach(button => {button.disabled = !canStage;});
+}
+
+function sendResize() {
+  if (!term || !session || session.socket.readyState !== WebSocket.OPEN) return;
+  const payload = new TextEncoder().encode(JSON.stringify({type:"resize",cols:term.cols,rows:term.rows}));
+  session.socket.send(payload);
 }
 
 function renderGuide() {
@@ -227,9 +233,8 @@ function renderGuide() {
   $("console-close").disabled = !session;
   const text = n?.console_type === "none" ? "Built-in GNS3 switch. Port status is shown in the guide panel." :
     !canConnect ? "Start the device in GNS3 to open its console." :
-    staged ? "Command inserted. Press Enter to run it or edit it at the prompt." :
-    queuedCommand ? "Opening console to insert the command…" :
-    "Copy a guide command to the prompt, then press Enter when ready.";
+    queuedCommand ? "Opening console and waiting for prompt…" :
+    "Click Copy to console on any command, edit if needed, then press Enter.";
   $("terminal-hint").textContent = text;
   const guide = $("guide-list");
   if (n?.console_type === "none") {
@@ -261,20 +266,43 @@ function openConsole(id) {
 
 function disconnect() {
   const old = session;
-  session = null; queuedCommand = null; staged = false;
+  session = null; queuedCommand = null;
+  if (pasteTimer) { clearTimeout(pasteTimer); pasteTimer = null; }
   old?.socket.close();
   $("terminal-status").textContent = "Disconnected";
   renderGuide();
+}
+
+function sendChunkedCommand(ws, command) {
+  // Clear any partially typed line first (Ctrl+U), then stream in small chunks so PTY/telnet never drops bytes.
+  if (pasteTimer) { clearTimeout(pasteTimer); pasteTimer = null; }
+  if (ws.readyState !== WebSocket.OPEN) return;
+  const node = nodeById(session?.node);
+  const isVpcs = node?.node_type === "vpcs";
+  if (!isVpcs) ws.send("\x15");
+  let offset = 0;
+  const step = () => {
+    if (session?.socket !== ws || ws.readyState !== WebSocket.OPEN) return;
+    const chunk = command.slice(offset, offset + 48);
+    if (!chunk) {
+      pasteTimer = null;
+      term?.focus();
+      return;
+    }
+    ws.send(chunk);
+    offset += 48;
+    pasteTimer = setTimeout(step, 10);
+  };
+  pasteTimer = setTimeout(step, isVpcs ? 10 : 25);
 }
 
 function insertCommand() {
   if (!queuedCommand || queuedCommand.node !== session?.node || session.socket.readyState !== WebSocket.OPEN) return;
   const {command} = queuedCommand;
   queuedCommand = null;
-  staged = true;
-  term.paste(command);
-  term.focus();
-  renderGuide();
+  sendChunkedCommand(session.socket, command);
+  term?.focus();
+  $("terminal-hint").textContent = "Command pasted. Edit if needed, then press Enter to run.";
 }
 
 function connect() {
@@ -285,37 +313,78 @@ function connect() {
   queuedCommand = pending?.node === n.node_id ? pending : null;
   if (!term) {
     term = new Terminal({fontFamily:"Cascadia Mono, Consolas, monospace",fontSize:13,cursorBlink:true,
-      scrollback:2500,theme:{background:"#0a1012",foreground:"#d9f4ef",cursor:"#2dd4bf",selectionBackground:"#1e4844"}});
+      scrollback:4000,theme:{background:"#0a1012",foreground:"#d9f4ef",cursor:"#2dd4bf",selectionBackground:"#1e4844"}});
     fitter = new FitAddon.FitAddon();
     term.loadAddon(fitter);
     term.open($("console-screen"));
+    term.attachCustomKeyEventHandler(ev => {
+      if (ev.type === "keydown" && ev.ctrlKey && !ev.altKey) {
+        if ((ev.key === "c" || ev.key === "C") && term.hasSelection()) {
+          navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+          term.clearSelection();
+          return false;
+        }
+        if (ev.key === "v" || ev.key === "V") {
+          navigator.clipboard?.readText().then(txt => {
+            if (txt && session?.socket.readyState === WebSocket.OPEN) {
+              const clean = txt.replace(/\r?\n/g, "\r");
+              session.socket.send(clean);
+            }
+          }).catch(() => {});
+          return false;
+        }
+      }
+      return true;
+    });
     term.onData(data => {
       if (session?.socket.readyState !== WebSocket.OPEN) return;
       session.socket.send(data);
-      if (staged && /[\r\n\x03\x15]/.test(data)) {staged = false; renderGuide();}
     });
-    new ResizeObserver(() => {if (screen === "terminal") fitter.fit();}).observe($("console-screen"));
+    term.onResize(() => sendResize());
+    new ResizeObserver(() => {
+      if (screen !== "terminal") return;
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => { fitter?.fit(); sendResize(); }, 40);
+    }).observe($("console-screen"));
   }
   fitter.fit();
   term.reset();
+  const cols = term.cols || 120, rows = term.rows || 30;
   $("terminal-status").textContent = "Connecting";
   $("terminal-label").textContent = "MedNet / "+n.name;
-  const ws = new WebSocket("ws://"+location.host+"/ws/"+encodeURIComponent(n.node_id));
+  const ws = new WebSocket("ws://"+location.host+"/ws/"+encodeURIComponent(n.node_id)+"?cols="+cols+"&rows="+rows);
   ws.binaryType = "arraybuffer";
-  session = {node:n.node_id,socket:ws};
+  session = {node:n.node_id,socket:ws,ready:false};
+  let readyFallback = null;
   ws.onopen = () => {
     if (session?.socket !== ws) return;
     $("terminal-status").textContent = "Connected";
-    if (queuedCommand) insertCommand();
-    else term.focus();
+    fitter.fit();
+    sendResize();
+    term.focus();
+    if (queuedCommand) {
+      readyFallback = setTimeout(() => {
+        if (session?.socket === ws && queuedCommand) insertCommand();
+      }, 900);
+    }
     renderGuide();
   };
   ws.onmessage = ({data}) => {
-    if (session?.socket === ws) term.write(typeof data === "string" ? data : new Uint8Array(data));
+    if (session?.socket !== ws) return;
+    term.write(typeof data === "string" ? data : new Uint8Array(data));
+    if (!session.ready) {
+      session.ready = true;
+      if (queuedCommand) {
+        if (readyFallback) { clearTimeout(readyFallback); readyFallback = null; }
+        setTimeout(() => { if (session?.socket === ws && queuedCommand) insertCommand(); }, 100);
+      }
+    }
   };
   ws.onclose = () => {
+    if (readyFallback) { clearTimeout(readyFallback); readyFallback = null; }
     if (session?.socket !== ws) return;
-    session = null; queuedCommand = null; staged = false;
+    session = null; queuedCommand = null;
+    if (pasteTimer) { clearTimeout(pasteTimer); pasteTimer = null; }
     term.writeln("\r\n[Console disconnected]");
     $("terminal-status").textContent = "Disconnected";
     renderGuide();
@@ -354,12 +423,12 @@ $("probe-form").onsubmit = async event => {
 $("guide-list").onclick = event => {
   const button = event.target.closest("[data-copy]");
   const node = nodeById($("console-node").value);
-  if (!button || !isUp(node) || staged) return;
+  if (!button || !isUp(node)) return;
   const command = window.labGuide(node)[Number(button.dataset.copy)]?.[1];
   if (!command || /[\x00-\x1f\x7f]/.test(command)) return;
   navigator.clipboard?.writeText(command).catch(() => {});
   queuedCommand = {node:node.node_id,command};
-  if (!session) connect();
+  if (!session || session.node !== node.node_id) connect();
   else insertCommand();
 };
 

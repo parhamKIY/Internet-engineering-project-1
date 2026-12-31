@@ -3,10 +3,15 @@
 import asyncio
 from collections import deque
 import contextlib
+import fcntl
 import ipaddress
 import json
 import os
+import pty
 import re
+import signal
+import struct
+import termios
 import time
 from pathlib import Path
 
@@ -56,7 +61,15 @@ def primary(node):
     return addresses[0].split("/")[0] if addresses else None
 
 
-def telnet_strip(buffer):
+def telnet_naws(cols, rows):
+    """Build RFC 1073 Telnet NAWS subnegotiation packet (escaping 0xff)."""
+    cols = max(20, min(500, int(cols)))
+    rows = max(5, min(200, int(rows)))
+    payload = struct.pack("!HH", cols, rows).replace(b"\xff", b"\xff\xff")
+    return b"\xff\xfa\x1f" + payload + b"\xff\xf0"
+
+
+def telnet_strip(buffer, cols=120, rows=30):
     clean = bytearray()
     replies = bytearray()
     i = 0
@@ -80,10 +93,14 @@ def telnet_strip(buffer):
             if i + 2 >= len(buffer):
                 break
             option = buffer[i + 2]
-            if kind == 251:
+            if kind == 251:  # WILL -> DO ECHO(1), SUPPRESS_GO_AHEAD(3); DONT others
                 replies.extend((255, 253 if option in (1, 3) else 254, option))
-            elif kind == 253:
-                replies.extend((255, 252, option))
+            elif kind == 253:  # DO -> WILL NAWS(31) + send size; WONT others
+                if option == 31:
+                    replies.extend((255, 251, 31))
+                    replies.extend(telnet_naws(cols, rows))
+                else:
+                    replies.extend((255, 252, option))
             i += 3
         else:
             i += 2
@@ -599,11 +616,137 @@ async def capture(request):
     return web.json_response(lab.capture_summary)
 
 
+def _set_pty_winsize(fd, cols, rows):
+    cols = max(20, min(500, int(cols)))
+    rows = max(5, min(200, int(rows)))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+
+def _parse_resize(raw_bytes):
+    try:
+        payload = json.loads(raw_bytes.decode("utf-8"))
+        if payload.get("type") == "resize":
+            return int(payload["cols"]), int(payload["rows"])
+    except Exception:
+        pass
+    return None
+
+
+async def _console_docker_pty(request, node, cols, rows):
+    """Dedicated real Linux PTY via docker exec -it so readline/wrapping/arrows work flawlessly."""
+    container_name = lab.container(node)
+    master_fd, slave_fd = pty.openpty()
+    _set_pty_winsize(master_fd, cols, rows)
+    _set_pty_winsize(slave_fd, cols, rows)
+    proc = None
+    loop = asyncio.get_running_loop()
+    reader_added = False
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "docker", "exec", "-it",
+            "-e", "TERM=xterm-256color",
+            "-e", f"COLUMNS={cols}",
+            "-e", f"LINES={rows}",
+            container_name,
+            "sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash -i; else exec sh -i; fi",
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            start_new_session=True,
+        )
+        os.close(slave_fd)
+        slave_fd = -1
+        os.set_blocking(master_fd, False)
+
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=65536)
+        await ws.prepare(request)
+
+        out_queue = asyncio.Queue(maxsize=256)
+
+        def on_pty_readable():
+            try:
+                data = os.read(master_fd, 8192)
+                if not data:
+                    out_queue.put_nowait(None)
+                else:
+                    out_queue.put_nowait(data)
+            except OSError:
+                out_queue.put_nowait(None)
+
+        loop.add_reader(master_fd, on_pty_readable)
+        reader_added = True
+
+        async def pump_output():
+            while True:
+                chunk = await out_queue.get()
+                if chunk is None:
+                    break
+                if ws.closed:
+                    break
+                await ws.send_bytes(chunk)
+            if not ws.closed:
+                await ws.close()
+
+        bridge = asyncio.create_task(pump_output())
+        try:
+            async for msg in ws:
+                if msg.type == WSMsgType.TEXT:
+                    raw = msg.data.encode("utf-8")
+                    # Write all bytes safely to non-blocking PTY master
+                    view = memoryview(raw)
+                    while len(view):
+                        try:
+                            written = os.write(master_fd, view)
+                            view = view[written:]
+                        except BlockingIOError:
+                            await asyncio.sleep(0.005)
+                elif msg.type == WSMsgType.BINARY:
+                    size = _parse_resize(msg.data)
+                    if size:
+                        _set_pty_winsize(master_fd, size[0], size[1])
+                        with contextlib.suppress(ProcessLookupError, PermissionError):
+                            os.killpg(proc.pid, signal.SIGWINCH)
+                elif msg.type == WSMsgType.ERROR:
+                    break
+        finally:
+            bridge.cancel()
+            await asyncio.gather(bridge, return_exceptions=True)
+        return ws
+    finally:
+        if reader_added:
+            with contextlib.suppress(Exception):
+                loop.remove_reader(master_fd)
+        if slave_fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(slave_fd)
+        with contextlib.suppress(OSError):
+            os.close(master_fd)
+        if proc and proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.terminate()
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=1.5)
+            except TimeoutError:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+                with contextlib.suppress(Exception):
+                    await proc.wait()
+
+
 async def console(request):
     ident = request.match_info["node"]
     node = lab.node(ident)
     if not node or node["status"] != "started" or node["console_type"] != "telnet":
         raise web.HTTPNotFound(text="The node console is unavailable.")
+    try:
+        cols = max(20, min(500, int(request.query.get("cols", 120))))
+        rows = max(5, min(200, int(request.query.get("rows", 30))))
+    except ValueError:
+        cols, rows = 120, 30
+
+    if node["node_type"] == "docker":
+        return await _console_docker_pty(request, node, cols, rows)
+
     port = node["console"]
     if not isinstance(port, int) or not (5000 <= port <= 10000 or 25100 <= port <= 25199):
         raise web.HTTPBadRequest()
@@ -615,12 +758,13 @@ async def console(request):
         reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 4)
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=65536)
         await ws.prepare(request)
+        size_state = [cols, rows]
 
         async def receive():
             pending = b""
             last = b""
             while data := await reader.read(8192):
-                clean, reply, pending = telnet_strip(pending + data)
+                clean, reply, pending = telnet_strip(pending + data, size_state[0], size_state[1])
                 if reply:
                     writer.write(reply)
                     await writer.drain()
@@ -641,6 +785,12 @@ async def console(request):
                 if msg.type == WSMsgType.TEXT:
                     writer.write(msg.data.encode().replace(b"\xff", b"\xff\xff"))
                     await writer.drain()
+                elif msg.type == WSMsgType.BINARY:
+                    size = _parse_resize(msg.data)
+                    if size:
+                        size_state[0], size_state[1] = size
+                        writer.write(telnet_naws(size[0], size[1]))
+                        await writer.drain()
                 elif msg.type == WSMsgType.ERROR:
                     break
         finally:
