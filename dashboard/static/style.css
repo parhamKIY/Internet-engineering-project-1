@@ -539,7 +539,8 @@ td code { color: var(--accent-ink); font-size: 11px; }
 .terminal-head span:last-child { color: #c7e6e2; font: 12px var(--mono); }
 #console-screen { block-size: clamp(340px, 65vh, 660px); padding: 8px 10px; overflow: hidden; }
 .terminal-hint { color: #8fb4b8; border-block-start: 1px solid #1f3237; padding: 8px 12px; font-size: 11.5px; }
-.guide-list { display: grid; gap: 7px; padding: 9px; max-block-size: min(69vh, 700px); overflow: auto; }
+.guide-rail { display: grid; gap: 10px; align-items: start; }
+.guide-list { display: grid; gap: 7px; padding: 9px; max-block-size: min(33vh, 330px); overflow: auto; }
 .guide-card { border: 1px solid var(--line-subtle); border-radius: 7px; padding: 8px; background: var(--soft); }
 .guide-card strong { display: block; font-size: 12px; }
 .guide-card pre {

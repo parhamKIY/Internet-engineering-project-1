@@ -107,3 +107,69 @@ window.labGuide = n => {
   ];
   return [...linuxGuide.slice(0,3),["Listening ports","ss -lntp"],["Ping command center","ping -c 4 10.40.0.58"]];
 };
+
+window.scenarioGuide = n => {
+  if (!n || n.console_type === "none") return [];
+  if (n.router) return [
+    ["S16: Show RIP routes",'vtysh -c "show ip route rip"'],
+    ...(n.name === "R3" ? [
+      ["S16: Failover — disable R1–R3 (eth0)","ip link set eth0 down"],
+      ["S16: Recovery — enable R1–R3 (eth0)","ip link set eth0 up"],
+      ["S16: Failover — disable R2–R3 (eth1)","ip link set eth1 down"],
+      ["S16: Recovery — enable R2–R3 (eth1)","ip link set eth1 up"],
+    ] : [
+      ["S16: Failover — disable direct link (eth0)","ip link set eth0 down"],
+      ["S16: Recovery — enable direct link (eth0)","ip link set eth0 up"],
+    ]),
+  ];
+  if (n.name === "WebServer") return [
+    ["S4: Arm drop-before-ACK","/lab/app/tcp-ctl.sh arm-drop-before-ack"],
+    ["S5: Concurrent UPDATE race","python3 /lab/app/tcp_fault_tester.py concurrent-dup --op UPDATE --incident-id INC-DEMO-1 --request-id req-race-demo --new-status IN_PROGRESS"],
+    ["S6: SIGKILL TCP server","/lab/app/tcp-ctl.sh kill-hard"],
+    ["S6/S17: Start TCP server","/lab/app/tcp-ctl.sh start"],
+    ["S12: TTL Reset (alias -> target .58)","/lab/dns/dns-ctl.sh ttl-reset"],
+    ["S12 Exp 1: Change CNAME (ttl-alias -> ttl-alt)","/lab/dns/dns-ctl.sh ttl-cname-alt"],
+    ["S12 Exp 2: Change A only (ttl-target -> .62)","/lab/dns/dns-ctl.sh ttl-a-change 10.40.0.62"],
+    ["S13: Add negtest (10.40.0.60)","/lab/dns/dns-ctl.sh neg-add negtest 10.40.0.60"],
+    ["S13: Delete negtest","/lab/dns/dns-ctl.sh neg-del negtest"],
+    ["S15: Stop Parent DNS","/lab/dns/dns-ctl.sh stop"],
+    ["S15: Start Parent DNS","/lab/dns/dns-ctl.sh start"],
+    ["S16/S17: UDP Send alert -> Hospital A",'python3 /lab/app/udp_sender.py send --dest hospital-a.emergency.test --alert-id ALT-DEMO-A --incident-id INC-DEMO-1 --priority CRITICAL --instruction "Prepare Trauma Bay 1"'],
+    ["S17: Stop TCP server (only L7 TCP)","/lab/app/tcp-ctl.sh stop"],
+    ["S17: TCP server status","/lab/app/tcp-ctl.sh status"],
+  ];
+  if (n.name === "HTTPclient") return [
+    ["S2: Partial frame hold (5s)","python3 /lab/app/tcp_fault_tester.py partial-hold --incident-id INC-DEMO-P --request-id req-demo-p --hold-seconds 5"],
+    ["S3: Coalesced + bad frames","python3 /lab/app/tcp_fault_tester.py coalesced --prefix INC-DEMO-C"],
+    ["S5: Request-ID conflict",'python3 /lab/app/tcp_client.py submit --incident-id INC-DEMO-1 --origin hospital-a --category CARDIAC --priority LOW --description "TAMPERED" --request-id req-demo-1'],
+    ["S7: Drop 1st UDP instruction","/lab/app/udp-ctl.sh arm-drop-first-instruction"],
+    ["S8: Drop 1st UDP ACK","/lab/app/udp-ctl.sh arm-drop-first-ack"],
+    ["S9: Delay UDP ACK (2.5s)","/lab/app/udp-ctl.sh arm-delay-ack 2.5"],
+    ["S10: Stop UDP Receiver","/lab/app/udp-ctl.sh stop"],
+    ["S10: Start UDP Receiver","/lab/app/udp-ctl.sh start"],
+    ["S12–S15: Flush DNS cache","/lab/dns/dns-ctl.sh flush"],
+    ["S12: Query ttl-alias via Resolver (.4)","dig @10.40.0.4 ttl-alias.emergency.test"],
+    ["S12: Direct ttl-alias from Auth (.58)","dig @10.40.0.58 ttl-alias.emergency.test +norecurse"],
+    ["S12: Compare Auth (.58) then Resolver (.4)","dig @10.40.0.58 ttl-alias.emergency.test +norecurse && dig @10.40.0.4 ttl-alias.emergency.test"],
+    ["S12/S13: Dump Resolver live cache","/lab/dns/dns-ctl.sh dump-cache"],
+    ["S13: Query negtest via Resolver (.4)","dig @10.40.0.4 negtest.emergency.test"],
+    ["S13: Direct negtest from Auth (.58)","dig @10.40.0.58 negtest.emergency.test +norecurse"],
+    ["S13: Compare Auth (.58) then Resolver (.4)","dig @10.40.0.58 negtest.emergency.test +norecurse && dig @10.40.0.4 negtest.emergency.test"],
+    ["S14: Query Parent center.emergency.test","dig @10.40.0.4 center.emergency.test"],
+    ["S14: Query cached Child node.hospital-b","dig @10.40.0.4 node.hospital-b.emergency.test"],
+    ["S14: Query uncached Child backup.hospital-b","dig @10.40.0.4 backup.hospital-b.emergency.test"],
+    ["S15: Query dispatch.emergency.test","dig @10.40.0.4 dispatch.emergency.test"],
+    ["S15: Hold TCP session across DNS stop (10s)","python3 /lab/app/tcp_client.py hold-session --pause 10 --incident-id INC-DEMO-S15"],
+    ["S15/S17: TCP List all incidents","python3 /lab/app/tcp_client.py list"],
+    ["S16: Submit failover test (req-s16)",'python3 /lab/app/tcp_client.py submit --incident-id INC-S16 --origin hospital-a --category TRAUMA --priority CRITICAL --description "Failover test" --request-id req-s16 --timeout 2.0 --retries 1'],
+    ["S17: Ping WebServer IP (10.40.0.58)","ping -c 3 10.40.0.58"],
+    ["S17: Check UDP Receiver status & DB","/lab/app/udp-ctl.sh status && /lab/app/udp-ctl.sh dump-db"],
+  ];
+  if (n.name === "HTTPclientB") return [
+    ["S9: Spoof wrong-endpoint UDP ACK","python3 /lab/app/udp_fault_tester.py spoof-ack --target-host center.emergency.test --target-port 9205 --alert-id ALT-DEMO-A --claimed-receiver hospital-a.emergency.test"],
+    ["S14: Stop Child DNS","/lab/dns/dns-ctl.sh stop"],
+    ["S14: Start Child DNS","/lab/dns/dns-ctl.sh start"],
+    ["S14: Child DNS status","/lab/dns/dns-ctl.sh status"],
+  ];
+  return [];
+};

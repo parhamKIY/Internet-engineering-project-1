@@ -216,7 +216,7 @@ async function sendCapture(action) {
 
 function syncGuideButtons(n) {
   const canStage = !!n && isUp(n);
-  $("guide-list").querySelectorAll("[data-copy]").forEach(button => {button.disabled = !canStage;});
+  $("guide-rail").querySelectorAll("[data-copy]").forEach(button => {button.disabled = !canStage;});
 }
 
 function sendResize() {
@@ -225,9 +225,17 @@ function sendResize() {
   session.socket.send(payload);
 }
 
+function renderCommandCards(container, sourceKey, items, emptyMessage) {
+  container.innerHTML = items.map(([label,cmd],i) =>
+    '<article class="guide-card"><strong>'+h(label)+'</strong><pre>'+h(cmd)+
+    '</pre><button type="button" class="button mini" data-source="'+sourceKey+'" data-copy="'+i+'">Copy to console</button></article>'
+  ).join("") || empty(emptyMessage);
+}
+
 function renderGuide() {
   const n = nodeById($("console-node").value);
   $("guide-note").textContent = n ? n.name+" · "+role(n)[1] : "Commands for the selected device";
+  $("scenario-note").textContent = n ? n.name+" · S2–S17 recording commands" : "Step-by-step scenario recording commands";
   const canConnect = n?.console_type === "telnet" && isUp(n);
   $("console-connect").disabled = !canConnect || session?.node === n.node_id;
   $("console-close").disabled = !session;
@@ -236,20 +244,25 @@ function renderGuide() {
     queuedCommand ? "Opening console and waiting for prompt…" :
     "Click Copy to console on any command, edit if needed, then press Enter.";
   $("terminal-hint").textContent = text;
-  const guide = $("guide-list");
+  const guide = $("guide-list"), scenarios = $("scenario-list"), scenarioPanel = $("scenario-panel");
   if (n?.console_type === "none") {
     guide.dataset.node = "";
+    scenarios.dataset.node = "";
+    scenarioPanel.hidden = true;
     guide.innerHTML = portsHTML(n) || empty("No port data available.");
     $("terminal-status").textContent = "Port panel";
     return;
   }
   const sig = n?.node_id || "none";
+  const scenarioItems = window.scenarioGuide ? window.scenarioGuide(n) : [];
+  scenarioPanel.hidden = !scenarioItems.length;
+  if (scenarios.dataset.node !== sig) {
+    scenarios.dataset.node = sig;
+    renderCommandCards(scenarios, "scenario", scenarioItems, "No scenario commands for this device.");
+  }
   if (guide.dataset.node !== sig) {
     guide.dataset.node = sig;
-    guide.innerHTML = window.labGuide(n).map(([label,cmd],i) =>
-      '<article class="guide-card"><strong>'+h(label)+'</strong><pre>'+h(cmd)+
-      '</pre><button type="button" class="button mini" data-copy="'+i+'">Copy to console</button></article>'
-    ).join("") || empty("Select a device with a console.");
+    renderCommandCards(guide, "quick", window.labGuide(n), "Select a device with a console.");
   }
   syncGuideButtons(n);
 }
@@ -420,11 +433,12 @@ $("probe-form").onsubmit = async event => {
   finally { button.disabled = false; }
 };
 
-$("guide-list").onclick = event => {
+$("guide-rail").onclick = event => {
   const button = event.target.closest("[data-copy]");
   const node = nodeById($("console-node").value);
   if (!button || !isUp(node)) return;
-  const command = window.labGuide(node)[Number(button.dataset.copy)]?.[1];
+  const list = button.dataset.source === "scenario" ? window.scenarioGuide(node) : window.labGuide(node);
+  const command = list[Number(button.dataset.copy)]?.[1];
   if (!command || /[\x00-\x1f\x7f]/.test(command)) return;
   navigator.clipboard?.writeText(command).catch(() => {});
   queuedCommand = {node:node.node_id,command};
